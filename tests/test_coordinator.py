@@ -522,26 +522,28 @@ async def test_stop_without_a_timer_is_harmless(hass, mock_entry, monkeypatch) -
     coordinator.async_stop()
 
 
-async def test_daily_fetch_moves_to_tomorrow_once_todays_time_has_passed(
-    hass, mock_entry, monkeypatch
+@pytest.mark.parametrize(("hour", "days_ahead"), [(10, 0), (16, 1), (15, 1)])
+async def test_daily_fetch_is_armed_for_the_next_15_helsinki(
+    hass, mock_entry, monkeypatch, hour, days_ahead
 ) -> None:
+    """Before 15:00 Helsinki the fetch is today's; from 15:00 on it is tomorrow's. Pinned to the clock, not the wall."""
     coordinator = make_coordinator(hass, mock_entry, monkeypatch)
-    later_today = datetime.now(ZoneInfo(TIME_ZONE)).replace(
-        hour=16, minute=0, second=0, microsecond=0
+    fake_now = datetime.now(ZoneInfo(TIME_ZONE)).replace(
+        hour=hour, minute=0, second=0, microsecond=0
     )
 
-    class Evening(datetime):  # today at 16:00 Helsinki: today's 15:00 is gone
+    class AtHour(datetime):
         @classmethod
         def now(cls, tz=None):
-            return later_today
+            return fake_now
 
     monkeypatch.setattr(
-        "custom_components.kulutusvaikutus.coordinator.datetime", Evening
+        "custom_components.kulutusvaikutus.coordinator.datetime", AtHour
     )
 
     scheduled = coordinator._async_schedule_tomorrow_fetch()
 
-    assert scheduled == (later_today + timedelta(days=1)).replace(hour=15)
+    assert scheduled == (fake_now + timedelta(days=days_ahead)).replace(hour=15)
     coordinator.async_stop()
 
 
