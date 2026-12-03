@@ -12,7 +12,7 @@ Product requirement (normative):
 - Billing period is always a full calendar month; values reset on the 1st (Europe/Helsinki).
 - Sensors per period (§4): consumption effect + consumption-weighted average price. Periods: current month always; last 7/14/30/60 days configurable (default preselect 30).
 - Cheap electricity (§4): boolean driven by current spot vs. tracking-period weighted average; numeric 0–1 linear version.
-- Spot prices: user-supplied HA sensor (numeric €/kWh) or fetched from [spot-hinta.fi](https://api.spot-hinta.fi/swagger/ui) — fetch all available data, cache, exponential backoff capped at 15 min, fetch tomorrow after 15:00 EET.
+- Spot prices: user-supplied HA sensor (numeric €/kWh) or fetched from [sahkotin.fi](https://sahkotin.fi/api) — fetch all available data, cache, exponential backoff capped at 15 min, fetch tomorrow after 15:00 EET.
 - Config options: spot source, price resolution (1h / 15min), additional periods, tracking period, update interval (1/5/15/30/60 min). Tooling: `uv` + `ty` strict, 100% coverage, CSV validation, GitHub CI with automatic releases (see `AGENTS.md`). Must run efficiently on Raspberry Pis.
 
 Formula used for a period:
@@ -39,12 +39,12 @@ average         = mean(price_i) over all intervals in the period
 │       │      │                                                 │
 │       ▼      ▼                                                 │
 │  prices.py   HA registry / recorder                            │
-│  (spot-hinta │                                                 │
+│  (sahkotin  │                                                 │
 │   .fi client)│                                                 │
 └──────┬───────┴──────────────────────────────────────────────────┘
        │ HTTPS
        ▼
-api.spot-hinta.fi  (+ optional user spot/consumption sensors via HA state machine)
+sahkotin.fi/prices  (+ optional user spot/consumption sensors via HA state machine)
 ```
 
 - **This is a HA integration, not a Supervisor addon** (per maintainer correction). It runs inside HA's process, so no Docker, no MQTT broker, no separate REST server.
@@ -59,7 +59,7 @@ api.spot-hinta.fi  (+ optional user spot/consumption sensors via HA state machin
 | `manifest.json` | domain, version, `config_flow: true`, `iot_class` (polling), requirements |
 | `config_flow.py` | UI wizard + options flow (see §7) |
 | `coordinator.py` | `DataUpdateCoordinator[KulutusvaikutusData]`; schedules next poll, triggers calculation, publishes results |
-| `prices.py` | spot-hinta.fi client, cache, exponential backoff, 15:00 EET tomorrow-fetch |
+| `prices.py` | sahkotin.fi client, cache, exponential backoff, 15:00 EET tomorrow-fetch |
 | `calculation.py` | **pure, HA-free** math: weighted avg, simple avg, effect, cheap-electricity ratio. Incremental aggregation, O(n) per update |
 | `sensor.py` | SensorEntities for effect + weighted avg per period, cheap-electricity numeric |
 | `binary_sensor.py` | Cheap-electricity boolean (read-only `binary_sensor`, see §11.1) |
@@ -92,7 +92,7 @@ Attributes: period start/end, resolution, price source, last-fetch time. State s
 1. Coordinator fires on the configured interval (1/5/15/30/60 min).
 2. **Spot price** resolved:
    - If source = user sensor: read `sensor.*` state (numeric €/kWh) + entity attributes for day-ahead rows if present.
-   - If source = spot-hinta.fi: serve from cache; refill missing ranges (see §6).
+   - If source = sahkotin.fi: serve from cache; refill missing ranges (see §6).
 3. **Consumption** resolved (energy sensor primary, power sensor fallback — see §11.2):
    - Energy sensor (cumulative kWh, `device_class: energy`): delta = `state_now − state_at_interval_start`.
    - Power sensor (W/kW, `device_class: power`): integrate `power × dt`.
@@ -102,11 +102,15 @@ Attributes: period start/end, resolution, price source, last-fetch time. State s
 
 History retention: keep at least 60 days of rows in memory; persist aggregated sums (not every row) to `Store` (see §6). On restart, rehydrate sums and resume — avoids recomputing from the recorder on every boot.
 
-## 6. Spot prices: spot-hinta.fi, cache & backoff
+## 6. Spot prices: sahkotin.fi, cache & backoff
 
-- **API:** https://api.spot-hinta.fi/swagger/ui — public fetch, **no API key** (see §11.5). Fetch *all* available data for the requested range, not just "now".
-- **Resolution:** hourly or 15-minute, chosen in config; interval boundries aligned to `Europe/Helsinki`.
-- **Tomorrow's prices:** fetch after **15:00 EET** daily (spot-hinta.fi publishes day-ahead around then), plus as soon as available.
+- **API:** `GET https://sahkotin.fi/prices?start=<ISO-8601>&end=<ISO-8601>[&quarter][&vat][&fix]` — public, **no API key**, free for non-commercial use; Nord Pool day-ahead data served by Pakastin Oy (docs: https://sahkotin.fi/api, see §11.5). The range is `[start, end)` and the response holds *every* interval in it: `{"prices":[{"date":"2026-09-01T21:00:00.000Z","value":…}, …]}` with `date` = interval start (UTC) — so one request fetches all available data for the range, not just "now".
+- **Units and flags:** default €/MWh; `fix` → snt/kWh; `vat` → ×1.255 (25.5 % Finnish VAT); `quarter` → 15-minute MTU prices instead of hourly. Convert to €/kWh once, in `prices.py`.
+- **VAT basis:** user-selectable (§7), default VAT-inclusive via the `vat` flag. Only that basis reproduces the bill (validated 2026-12-03: September 2026 → 7.153 / 4.991 / 2.162 c/kWh vs bill 7.15 / 4.99 / 2.16; ex-VAT gives 5.70 / 3.98 / 1.72). The cheap-electricity ratio and boolean are scale-invariant and unaffected — see §11.7.
+- **Operational quirks:** `Cache-Control: max-age=900` (polling faster than 15 min returns the same bytes — fetch only missing ranges instead); `Content-Type: text/plain` (parse the body as JSON regardless); malformed `start` → HTTP 500 (treat every non-200 as a failed fetch → backoff); a query without `end` redirects (302) to a normalised URL.
+- **Terms:** non-commercial use; "normal queries allowed, pointless loading not" — at most one range fetch per poll.
+- **Resolution:** hourly or 15-minute, chosen in config; interval boundaries aligned to `Europe/Helsinki`.
+- **Tomorrow's prices:** Nord Pool publishes day-ahead around 14:00 EET (on 2026-12-03 only tomorrow's first hour existed at 12:50). Fetch after **15:00 EET** daily, plus whenever a range is missing; the API returns only what exists, so an early fetch is harmless.
 - **Cache (HA-native options):**
 
   | Option | How | Verdict |
@@ -124,10 +128,11 @@ History retention: keep at least 60 days of rows in memory; persist aggregated s
 
 | Key | Type | Default |
 |-----|------|---------|
-| Spot source | enum: `sensor` / `spot_hinta` | `spot_hinta` |
+| Spot source | enum: `sensor` / `sahkotin` | `sahkotin` |
 | Spot sensor entity | entity selector (`sensor.*`) | — (required if source = sensor) |
 | Consumption entity | entity selector (`sensor.*`) | — (required; auto-detect energy/power) |
 | Price resolution | enum: `hourly` / `15min` | `hourly` |
+| VAT basis | boolean: prices incl. 25.5 % VAT | `true` (matches the bill) |
 | Additional periods | multi-select (subset of 7/14/30/60) | `[30]` |
 | Tracking period | single-select from `[current_month] + additional` | `current_month` |
 | Update interval | enum: 1/5/15/30/60 min | `15` |
@@ -137,7 +142,7 @@ Validation happens in the flow (entity exists, sensor is numeric, resolution mat
 ## 8. Polling & scheduling
 
 - `DataUpdateCoordinator.update_interval` from config; sensor entities use `CoordinatorEntity` so HA writes state once per poll.
-- Separate lightweight **fetch scheduler** for spot-hinta.fi: triggers on (a) missing range, (b) 15:00 EET daily, (c) backoff expiry. Reuses the same `aiohttp` session.
+- Separate lightweight **fetch scheduler** for sahkotin.fi: triggers on (a) missing range, (b) 15:00 EET daily, (c) backoff expiry. Reuses the same `aiohttp` session.
 - No cron inside the integration beyond `async_track_utc_time_change` for the 15:00 trigger.
 
 ## 9. Error handling & availability
@@ -161,5 +166,6 @@ Validation happens in the flow (entity exists, sensor is numeric, resolution mat
 2. **Consumption: energy sensor primary.** Auto-detect via `device_class`; power sensor (`W`/`kW`) supported as fallback via `power × dt` integration (integration error accepted).
 3. **Naming: English entity ids** (`consumption_effect`, `weighted_average_price`, `cheap_electricity`, `cheap_electricity_ratio`) with Finnish friendly names via translations.
 4. **Cache: `Store` JSON** in `.storage/` (versioned `TypedDict`). Recorder statistics rejected.
-5. **spot-hinta.fi: no API key; tomorrow fetch after 15:00 EET** daily.
+5. **sahkotin.fi: no API key; tomorrow fetch after 15:00 EET** daily. Replaces api.spot-hinta.fi, which stopped answering every endpoint in December 2026.
 6. **Python/HA floor: HA 2026.12.** Drives syntax, `ty` rules, `hassfest` version.
+7. **VAT basis: user-selectable, default VAT-inclusive (25.5 %, the `vat` flag)** so the sensors match the bill by default. Confirmed 2026-12-03.

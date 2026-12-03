@@ -27,7 +27,7 @@ Exit: 100% coverage on `calculation.py`, CSV validation matches reference, no HA
 ## Phase 2 — HA scaffolding: config flow + entities (2–3 days)
 
 Files:
-- `config_flow.py` (UI wizard + options): spot source (sensor vs spot-hinta), entity selectors, resolution (hourly/15min), additional periods (default `[30]`), tracking period, update interval (1/5/15/30/60). Validation in flow.
+- `config_flow.py` (UI wizard + options): spot source (sensor vs sahkotin), entity selectors, resolution (hourly/15min), VAT basis (default incl. 25.5 %), additional periods (default `[30]`), tracking period, update interval (1/5/15/30/60). Validation in flow.
 - `sensor.py` (English ids: `consumption_effect`, `weighted_average_price`, `cheap_electricity_ratio`), `binary_sensor.py` (read-only `cheap_electricity`), `coordinator.py` + `__init__.py` (`async_setup_entry`/`async_unload_entry`, `runtime_data`).
 - Coordinator emits full period result set per poll; entities are `CoordinatorEntity`, state written once.
 - `translations/` (FI + EN) for English-id Finnish names.
@@ -37,7 +37,7 @@ Exit: installable in HA dev, config flow completes, sensors show values against 
 ## Phase 3 — Spot price client + cache (2–3 days)
 
 Files:
-- `prices.py`: spot-hinta.fi client (public GET, no key) — fetch **all available data** per range, interval-aligned to `Europe/Helsinki`. User-sensor mode reads numeric state (€/kWh). Exponential backoff capped 15 min (fake-clock tested). Tomorrow fetch after 15:00 EET via `async_track_utc_time_change`.
+- `prices.py`: sahkotin.fi client (public GET, no key; endpoint, flags, units and quirks in `ARCHITECTURE.md` §6) — fetch **all available data** per range, interval-aligned to `Europe/Helsinki`. User-sensor mode reads numeric state (€/kWh). Exponential backoff capped 15 min (fake-clock tested). Tomorrow fetch after 15:00 EET via `async_track_utc_time_change`.
 - Cache: HA `Store` (`.storage/`, versioned `TypedDict`) persisting cached price rows + aggregated sums (not full recorder history). Serve stale on failure; `unknown` only when no row for "now". Incremental fetch (missing ranges only).
 - Consumption resolver: energy sensor primary (`device_class: energy`, delta math), power sensor fallback (`W`/`kW` × dt). Auto-detect via `device_class`.
 - `tests/test_prices.py` (mock `aiohttp`, fake clock) + coordinator integration tests (invalid/`unknown` states, DST boundaries).
