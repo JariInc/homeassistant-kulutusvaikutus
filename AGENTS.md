@@ -1,0 +1,95 @@
+# AGENTS.md — Kulutusvaikutus
+
+This file + `ARCHITECTURE.md` are the complete working contract for agents: how to build, test and ship. There is no separate project spec file — use these two docs as the source of truth.
+
+## What it is
+
+Home Assistant **custom integration** (not a Supervisor addon) that calculates Finnish electricity-contract *kulutusvaikutus* in realtime and exposes it as HA sensors. Lives under `custom_components/kulutusvaikutus/`.
+
+Kulutusvaikutus = consumption-weighted average spot price subtracted from the simple average spot price, per billing period (always full calendar month).
+
+## Product requirements (summary)
+
+Full detail in `ARCHITECTURE.md`. If unsure, prefer the behavior below.
+
+- **Definition:** `kulutusvaikutus = average spot price − consumption-weighted average spot price` per period, in €/kWh. Billing period is a full calendar month, resetting on the 1st (Europe/Helsinki).
+- **Sensors (per period):** consumption effect + consumption-weighted average price. Periods: current month (always) and configurable last 7/14/30/60 days (default additional period: 30).
+- **Cheap electricity:** boolean `true` when current spot price < tracking period's weighted average; numeric 0–1, where 0 = price ≥ weighted average and 1 = price ≤ 0 (linear in between).
+- **Spot price:** either a user-supplied HA sensor (numeric state, €/kWh) or fetched from [spot-hinta.fi](https://api.spot-hinta.fi/swagger/ui) (fetch all available data, cache it, exponential backoff to 15 min, fetch tomorrow after 15:00 EET).
+- **Config options:** spot source (sensor vs. spot-hinta.fi), price resolution (1h vs. 15min), additional periods, tracking period (one of additional or current month), update interval (1/5/15/30/60 min).
+- **Raspberry Pi:** calculation must be efficient (incremental aggregation, no full re-scan per poll).
+
+## Stack
+
+- **Python:** Same version as Home Assistant's minimum — HA 2026.12. Check `hassfest` / HA core requirements before adding syntax.
+- **Package manager:** `uv` (`uv sync`, `uv run`, `uv add`). No `pip`/`venv`/`poetry`.
+- **Type checking:** `ty` with strict mode. Every function is typed; no `Any` leaks at boundaries.
+- **Tests:** `pytest` + `pytest-asyncio` (HA style). **100% unit coverage required** — no new code without tests.
+- **Lint/format:** `ruff` (`uv run ruff check .` and `ruff format --check .`).
+- **Audit:** `uv run pip-audit` in CI.
+- **HA tooling:** `hassfest` must pass. Follow HA developer docs: https://developers.home-assistant.io/
+
+## Code conventions
+
+- Async-first; HA integration code runs in HA's event loop. Never block it (no sync I/O, no `time.sleep`).
+- Use `DataUpdateCoordinator` for polling; one coordinator per config entry, shared by all sensors.
+- All external HTTP via `hass.helpers.aiohttp_client.async_get_clientsession(hass)`.
+- Config via `config_flow.py` (UI). Validate in the flow; `async_setup_entry` trusts the stored entry.
+- State lives in `entry.runtime_data`; persist only what must survive restart (price cache via `Store`).
+- Type everything: config entries, coordinator data, dataclasses for rows (timestamp, price, kWh).
+- Efficient math: O(n) incremental aggregation per interval. No re-reading of full history every poll on a Pi. Raspberry-Pi efficiency is a hard constraint.
+- Timezone: `Europe/Helsinki`. Billing period = calendar month, reset on the 1st. Handle DST explicitly.
+
+## Layout (target) — see `ARCHITECTURE.md` §3 for responsibilities
+
+```text
+custom_components/kulutusvaikutus/
+  __init__.py      # async_setup_entry / async_unload_entry
+  manifest.json    # hassfest-compliant
+  config_flow.py   # UI setup + options
+  const.py         # periods, units, keys
+  coordinator.py   # DataUpdateCoordinator
+  prices.py        # spot-hinta.fi client + backoff/cache
+  calculation.py   # pure kulutusvaikutus math (no HA deps)
+  sensor.py        # all SensorEntities
+  binary_sensor.py   # cheap-electricity boolean (see ARCHITECTURE.md)
+tests/
+  test_calculation.py  # pure math + CSV validation fixtures
+  test_prices.py
+  ...
+.github/workflows/ci.yml
+```
+
+`calculation.py` has **no HA imports** so it is unit-testable without a running HA.
+
+## Common commands
+
+```bash
+uv sync
+uv run pytest --cov=custom_components/kulutusvaikutus --cov-fail-under=100
+uv run ruff check . && uv run ruff format --check .
+uv run ty check
+uv run pip-audit
+python3 -m script.hassfest  # inside HA dev checkout, or via hassfest action
+```
+
+## Testing rules
+
+- Unit tests must cover every branch (100% coverage gate).
+- **Validation tests use real data:** CSV fixtures (`tests/fixtures/*.csv` with timestamp, spot price €/kWh, consumption kWh per interval) — compare output against a reference implementation / spreadsheet values. Do not replace real-data tests with synthetic-only ones.
+- Mock `aiohttp` and HA `Store`; test backoff timings with a fake clock, not real sleeps.
+- Test DST boundaries (March/October), month rollover, 15-min and hourly resolution, empty/zero-consumption windows.
+
+## CI / release
+
+- GitHub Actions on every push/PR: tests → audit → lint → type check → hassfest.
+- If all green on `main`, automatic release (hacs / GitHub release) with version bump from `manifest.json`.
+- Never merge with red CI or <100% coverage.
+
+## Guardrails
+
+- Do not add dependencies lightly: prefer HA built-ins and stdlib. Justify any new dep.
+- Do not change the public sensor names/units without a migration note.
+- Do not do file or network I/O in `calculation.py`.
+- When a requirement in the summary above is ambiguous, implement the confirmed decision from `ARCHITECTURE.md` §11 (or the simplest HA-idiomatic option if none applies), and note the assumption in the PR.
+- No separate project-spec file exists; `AGENTS.md` + `ARCHITECTURE.md` together are the complete spec. Do not add or expect one.
