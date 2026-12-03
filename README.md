@@ -7,7 +7,6 @@
 Kulutusvaikutteisessa sähkösopimuksessa (ns. hybridisopimus) kiinteään perushintaan lisätään tai siitä vähennetään kuukausittainen *kulutusvaikutus*, joka määräytyy kulutuksen ajoituksen perusteella. Tämä integraatio laskee kulutusvaikutuksen reaaliajassa:
 
 - **Kulutusvaikutus** = `oma kulutuspainotettu keskihinta − pörssisähkön keskihinta` (`€/kWh`). Laskutuskausi on aina täysi kalenterikuukausi Suomen aikaa ja nollautuu kuun 1. päivänä.
-- **Etumerkki:** sama kuin sähkölaskussa. Negatiivinen arvo on hyvitys: kulutus on painottunut keskihintaa edullisemmille tunneille (esim. laskun `−2,16 snt/kWh` näkyy anturilla arvona `−0,0216 €/kWh`). Positiivinen arvo tarkoittaa, että kulutus on painottunut kalleimpiin tunteihin.
 - **Liukuvat tarkastelujaksot:** kuluvan kuukauden rinnalle voi valita viimeiset 7, 14, 30 ja 60 vuorokautta (päivätasoisesti: kuluva päivä ja N−1 edellistä päivää).
 - **Halvan sähkön ilmaisin:** kertoo reaaliajassa, alittaako nykyinen pörssihinta valitun vertailujakson painotetun keskihinnan – toisin sanoen, laskeeko sähkön käyttö juuri nyt omaa keskihintaasi.
 
