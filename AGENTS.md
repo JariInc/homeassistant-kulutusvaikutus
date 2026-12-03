@@ -87,6 +87,7 @@ docker run --rm --security-opt label=disable -v "$PWD:/github/workspace" ghcr.io
 ## CI / release
 
 - GitHub Actions on every push/PR: tests → audit → lint → type check → hassfest.
+- Dependabot (`.github/dependabot.yml`) opens weekly PRs for pinned Actions and for the uv dev toolchain (HA test harness grouped separately from lint/type tooling); CI gates them like any PR.
 - If all green on `main`, automatic release (hacs / GitHub release) with version bump from `manifest.json`.
 - Never merge with red CI or <100% coverage.
 

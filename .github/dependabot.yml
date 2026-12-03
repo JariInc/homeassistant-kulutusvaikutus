@@ -1,0 +1,30 @@
+# Dependabot keeps the GitHub Actions and the uv-managed Python dev toolchain current.
+# Security updates for these are a repository setting ("Dependabot security updates"), not this file.
+version: 2
+updates:
+  # The HA test harness pins one Home Assistant release; keep its PRs separate from
+  # the lint/type tooling so a breaking harness bump never hides behind a ruff bump.
+  - package-ecosystem: "uv"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+      time: "06:00"
+      timezone: "Europe/Helsinki"
+    open-pull-requests-limit: 5
+    groups:
+      test-harness:
+        patterns: ["homeassistant", "pytest*"]
+      tooling:
+        patterns: ["ruff", "ty", "pip-audit"]
+
+  # Actions pinned to a tag are bumped to newer tags; a branch reference such as
+  # home-assistant/actions/hassfest@master is left alone by design.
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+      time: "06:00"
+      timezone: "Europe/Helsinki"
+    open-pull-requests-limit: 5
