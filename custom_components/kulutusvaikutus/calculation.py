@@ -46,6 +46,13 @@ class PeriodAggregator:
         self.sum_kwh += row.kwh
         self.count += 1
 
+    def remove(self, row: PriceRow) -> None:
+        """Undo add() for a row that fell out of a rolling window."""
+        self.sum_price -= row.price
+        self.sum_price_kwh -= row.price * row.kwh
+        self.sum_kwh -= row.kwh
+        self.count -= 1
+
     def simple_average(self) -> float | None:
         """Mean of the interval prices; None for an empty period."""
         return self.sum_price / self.count if self.count else None
@@ -62,13 +69,13 @@ class PeriodAggregator:
         return simple - weighted
 
     def cheap_ratio(self, price: float) -> float | None:
-        """How cheap a price is against this period: 0 = not below the weighted average, 1 = free."""
+        """How far below this period's weighted average a price is: 0 = not below, 1 = below by the average itself."""
         weighted = self.weighted_average()
         if weighted is None:
             return None
-        if weighted <= 0:
-            return 1.0 if price <= 0 else 0.0
-        return max(0.0, min(1.0, (weighted - price) / weighted))
+        if weighted == 0:
+            return 1.0 if price < 0 else 0.0
+        return max(0.0, min(1.0, (weighted - price) / abs(weighted)))
 
     def cheap_bool(self, price: float) -> bool | None:
         """True when consuming now would lower this period's weighted average."""

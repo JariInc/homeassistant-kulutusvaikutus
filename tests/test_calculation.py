@@ -102,14 +102,52 @@ def test_cheap_bool(price: float, expected: bool) -> None:
 
 def test_negative_weighted_average() -> None:
     agg = aggregate([PriceRow(datetime(2026, 9, 1, tzinfo=HELSINKI), -0.01, 1.0)])
-    # a negative average makes the ratio meaningless: the spec says price <= 0 is fully cheap
-    assert agg.cheap_ratio(0.0) == 1.0
+    # the ramp is measured against the average's own size, so it works for a negative average too
     assert agg.cheap_ratio(-0.02) == 1.0
+    assert agg.cheap_ratio(-0.015) == pytest.approx(0.5)
+    assert agg.cheap_ratio(-0.01) == 0.0
+    assert agg.cheap_ratio(-0.005) == 0.0
     assert agg.cheap_ratio(0.01) == 0.0
-    # the boolean is the literal "price < weighted average", so it can disagree with the ratio
     assert agg.cheap_bool(-0.02) is True
+    assert agg.cheap_bool(-0.01) is False
     assert agg.cheap_bool(-0.005) is False
-    assert agg.cheap_bool(0.01) is False
+
+
+@pytest.mark.parametrize("weighted", [0.2, 0.05, -0.01])
+def test_cheap_ratio_and_boolean_never_disagree(weighted: float) -> None:
+    """The ratio is above zero exactly when the boolean says the price is below the average."""
+    agg = aggregate([PriceRow(datetime(2026, 9, 1, tzinfo=HELSINKI), weighted, 1.0)])
+    for price in (-0.03, -0.01, -0.005, 0.0, 0.005, 0.02, 0.1):
+        assert ((agg.cheap_ratio(price) or 0) > 0) == agg.cheap_bool(price)
+
+
+def test_zero_weighted_average() -> None:
+    agg = aggregate([PriceRow(datetime(2026, 9, 1, tzinfo=HELSINKI), 0.0, 1.0)])
+    assert agg.cheap_ratio(-0.01) == 1.0
+    assert agg.cheap_ratio(0.0) == 0.0
+    assert agg.cheap_ratio(0.01) == 0.0
+    assert agg.cheap_bool(-0.01) is True
+    assert agg.cheap_bool(0.0) is False
+
+
+def test_remove_undoes_add() -> None:
+    """Rolling windows drop the oldest rows again; the sums must return to where they were."""
+    rows = [
+        PriceRow(datetime(2026, 9, 1, hour, tzinfo=HELSINKI), price, kwh)
+        for hour, price, kwh in ((0, 0.1, 1.0), (1, 0.3, 2.0), (2, 0.2, 0.5))
+    ]
+    agg = aggregate(rows)
+    before = (agg.sum_price, agg.sum_price_kwh, agg.sum_kwh, agg.count)
+    agg.remove(rows[1])
+    agg.add(rows[1])
+    assert (agg.sum_price, agg.sum_price_kwh, agg.sum_kwh, agg.count) == pytest.approx(
+        before
+    )
+    agg.remove(rows[2])
+    for attribute in ("sum_price", "sum_price_kwh", "sum_kwh", "count"):
+        assert getattr(agg, attribute) == pytest.approx(
+            getattr(aggregate(rows[:2]), attribute)
+        )
 
 
 @pytest.mark.parametrize(

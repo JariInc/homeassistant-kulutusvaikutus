@@ -1,8 +1,10 @@
 {
   "domain": "kulutusvaikutus",
   "name": "Kulutusvaikutus",
-  "codeowners": ["@JariInc"],
-  "config_flow": false,
+  "codeowners": [
+    "@JariInc"
+  ],
+  "config_flow": true,
   "documentation": "https://github.com/JariInc/homeassistant-kulutusvaikutus",
   "integration_type": "hub",
   "iot_class": "cloud_polling",

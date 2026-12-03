@@ -1,0 +1,150 @@
+"""Config flow and options flow, no network."""
+
+from homeassistant import config_entries
+from homeassistant.data_entry_flow import FlowResultType
+
+from custom_components.kulutusvaikutus.const import (
+    CONF_ADDITIONAL_PERIODS,
+    CONF_CONSUMPTION_ENTITY_ID,
+    CONF_RESOLUTION,
+    CONF_SPOT_ENTITY_ID,
+    CONF_SPOT_SOURCE,
+    CONF_TRACKING_PERIOD,
+    CONF_UPDATE_INTERVAL,
+    CONF_VAT,
+    DOMAIN,
+    PERIOD_CURRENT_MONTH,
+    SPOT_SOURCE_SAHKOTIN,
+    SPOT_SOURCE_SENSOR,
+)
+from tests.conftest import MOCK_OPTIONS
+
+USER_INPUT = {
+    CONF_SPOT_SOURCE: SPOT_SOURCE_SAHKOTIN,
+    CONF_CONSUMPTION_ENTITY_ID: "sensor.meter",
+    **MOCK_OPTIONS,
+}
+
+
+async def test_form_creates_entry(hass) -> None:
+    hass.states.async_set("sensor.meter", "1234.5")
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": config_entries.SOURCE_USER}
+    )
+    assert result["type"] is FlowResultType.FORM
+    assert result["step_id"] == "user"
+
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], USER_INPUT
+    )
+
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert result["title"] == "Kulutusvaikutus"
+    assert result["data"] == {
+        CONF_SPOT_SOURCE: SPOT_SOURCE_SAHKOTIN,
+        CONF_CONSUMPTION_ENTITY_ID: "sensor.meter",
+    }
+    assert result["options"] == MOCK_OPTIONS
+    entry = hass.config_entries.async_entries(DOMAIN)[0]
+    assert entry.data[CONF_CONSUMPTION_ENTITY_ID] == "sensor.meter"
+
+
+async def test_sensor_source_needs_a_spot_sensor(hass) -> None:
+    hass.states.async_set("sensor.meter", "1234.5")
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": config_entries.SOURCE_USER}
+    )
+
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {**USER_INPUT, CONF_SPOT_SOURCE: SPOT_SOURCE_SENSOR}
+    )
+
+    assert result["type"] is FlowResultType.FORM
+    assert result["errors"] == {CONF_SPOT_ENTITY_ID: "spot_entity_required"}
+
+
+async def test_sensor_source_with_spot_sensor(hass) -> None:
+    hass.states.async_set("sensor.meter", "1234.5")
+    hass.states.async_set("sensor.spot", "0.05")
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": config_entries.SOURCE_USER}
+    )
+
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"],
+        {
+            **USER_INPUT,
+            CONF_SPOT_SOURCE: SPOT_SOURCE_SENSOR,
+            CONF_SPOT_ENTITY_ID: "sensor.spot",
+        },
+    )
+
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert result["data"][CONF_SPOT_ENTITY_ID] == "sensor.spot"
+
+
+async def test_entities_must_exist_and_be_numeric(hass) -> None:
+    hass.states.async_set("sensor.meter", "unknown")
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": config_entries.SOURCE_USER}
+    )
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], USER_INPUT
+    )
+    assert result["errors"] == {CONF_CONSUMPTION_ENTITY_ID: "entity_not_numeric"}
+
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {**USER_INPUT, CONF_CONSUMPTION_ENTITY_ID: "sensor.missing"}
+    )
+    assert result["errors"] == {CONF_CONSUMPTION_ENTITY_ID: "entity_not_found"}
+
+
+async def test_tracking_period_must_be_a_configured_period(hass) -> None:
+    hass.states.async_set("sensor.meter", "1")
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": config_entries.SOURCE_USER}
+    )
+
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {**USER_INPUT, CONF_TRACKING_PERIOD: "60d"}
+    )
+
+    assert result["type"] is FlowResultType.FORM
+    assert result["errors"] == {CONF_TRACKING_PERIOD: "tracking_not_additional"}
+
+
+async def test_options_flow_updates_settings(hass, mock_entry) -> None:
+    mock_entry.add_to_hass(hass)
+    hass.config_entries.async_update_entry(mock_entry, options=MOCK_OPTIONS)
+    result = await hass.config_entries.options.async_init(mock_entry.entry_id)
+    assert result["type"] is FlowResultType.FORM
+    assert result["step_id"] == "init"
+
+    new_options = {
+        **MOCK_OPTIONS,
+        CONF_VAT: False,
+        CONF_RESOLUTION: "15min",
+        CONF_UPDATE_INTERVAL: "60",
+    }
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], new_options
+    )
+
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert dict(mock_entry.options) == new_options
+
+
+async def test_options_flow_rejects_unconfigured_tracking_period(
+    hass, mock_entry
+) -> None:
+    mock_entry.add_to_hass(hass)
+    result = await hass.config_entries.options.async_init(mock_entry.entry_id)
+
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"],
+        {**MOCK_OPTIONS, CONF_ADDITIONAL_PERIODS: [], CONF_TRACKING_PERIOD: "7d"},
+    )
+
+    assert result["type"] is FlowResultType.FORM
+    assert result["errors"] == {CONF_TRACKING_PERIOD: "tracking_not_additional"}
+    assert mock_entry.options[CONF_TRACKING_PERIOD] == PERIOD_CURRENT_MONTH

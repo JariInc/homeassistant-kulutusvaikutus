@@ -14,7 +14,7 @@ Full detail in `ARCHITECTURE.md`. If unsure, prefer the behavior below.
 
 - **Definition:** `kulutusvaikutus = average spot price − consumption-weighted average spot price` per period, in €/kWh. Billing period is a full calendar month, resetting on the 1st (Europe/Helsinki).
 - **Sensors (per period):** consumption effect + consumption-weighted average price. Periods: current month (always) and configurable last 7/14/30/60 days (default additional period: 30).
-- **Cheap electricity:** boolean `true` when current spot price < tracking period's weighted average; numeric 0–1, where 0 = price ≥ weighted average and 1 = price ≤ 0 (linear in between).
+- **Cheap electricity:** boolean `true` when current spot price < tracking period's weighted average; numeric 0–1, where 0 = price ≥ weighted average and 1 = price below the weighted average by at least the average's own size (linear in between); the two never disagree.
 - **Spot price:** either a user-supplied HA sensor (numeric state, €/kWh) or fetched from [sahkotin.fi](https://sahkotin.fi/api) (fetch all available data, cache it, exponential backoff to 15 min, fetch tomorrow after 15:00 EET).
 - **Config options:** spot source (sensor vs. sahkotin.fi), price resolution (1h vs. 15min), VAT basis (incl. 25.5 % by default), additional periods, tracking period (one of additional or current month), update interval (1/5/15/30/60 min).
 - **Raspberry Pi:** calculation must be efficient (incremental aggregation, no full re-scan per poll).
@@ -28,6 +28,7 @@ Full detail in `ARCHITECTURE.md`. If unsure, prefer the behavior below.
 - **Lint/format:** `ruff` (`uv run ruff check .` and `ruff format --check .`).
 - **Audit:** `uv run pip-audit` in CI.
 - **HA tooling:** `hassfest` must pass. Follow HA developer docs: https://developers.home-assistant.io/
+- **HA API facts (2026.10+):** config-flow schemas use `probatio`, not `voluptuous`; `async_setup_entry` returns `bool`; the test harness `pytest-homeassistant-custom-component` pins the HA release tests run against (currently 2026.10.4, with a Pillow override for pip-audit), while the integration targets 2026.12.
 
 ## Code conventions
 
@@ -79,6 +80,7 @@ docker run --rm --security-opt label=disable -v "$PWD:/github/workspace" ghcr.io
 
 - Unit tests must cover every branch (100% coverage gate).
 - **Validation tests use real data:** one triplet per billing month in `tests/fixtures/` — `<month>.csv` (hourly consumption, Datahub export: `Start Time;Quantity`), `<month>.prices.csv` (`timestamp,price` in €/kWh, provenance of real prices in the expected file) and `<month>.expected.json` (the bill's `kwh`, `simple_average`, `weighted_average`, `effect`). `test_calculation.py` picks every `*.expected.json` up automatically; a missing prices file skips only the price test. Do not replace real-data tests with synthetic-only ones.
+- HA tests use the `hass` / `enable_custom_integrations` fixtures from `pytest-homeassistant-custom-component`; drive the coordinator through its `_async_sample()` hook (patched to return `PriceRow`s), not through private bookkeeping.
 - Mock `aiohttp` and HA `Store`; test backoff timings with a fake clock, not real sleeps.
 - Test DST boundaries (March/October), month rollover, 15-min and hourly resolution, empty/zero-consumption windows.
 

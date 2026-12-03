@@ -1,0 +1,223 @@
+"""Config flow and options flow.
+
+One form for the source, the entities and the settings; the options flow
+edits everything but the source and entities.
+"""
+
+from collections.abc import Mapping
+from typing import Any
+
+from homeassistant.config_entries import ConfigFlow, ConfigFlowResult, OptionsFlow
+from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers import selector
+import probatio
+
+from .const import (
+    ALL_PERIOD_IDS,
+    CONF_ADDITIONAL_PERIODS,
+    CONF_CONSUMPTION_ENTITY_ID,
+    CONF_RESOLUTION,
+    CONF_SPOT_ENTITY_ID,
+    CONF_SPOT_SOURCE,
+    CONF_TRACKING_PERIOD,
+    CONF_UPDATE_INTERVAL,
+    CONF_VAT,
+    DEFAULT_ADDITIONAL_PERIODS,
+    DEFAULT_RESOLUTION,
+    DEFAULT_SPOT_SOURCE,
+    DEFAULT_TRACKING_PERIOD,
+    DEFAULT_UPDATE_INTERVAL,
+    DEFAULT_VAT,
+    DOMAIN,
+    PERIOD_CURRENT_MONTH,
+    SPOT_SOURCE_SAHKOTIN,
+    SPOT_SOURCE_SENSOR,
+    UPDATE_INTERVALS,
+)
+from .coordinator import KulutusvaikutusConfigEntry
+
+_DATA_KEYS = (CONF_SPOT_SOURCE, CONF_SPOT_ENTITY_ID, CONF_CONSUMPTION_ENTITY_ID)
+_OPTION_KEYS = (
+    CONF_RESOLUTION,
+    CONF_VAT,
+    CONF_ADDITIONAL_PERIODS,
+    CONF_TRACKING_PERIOD,
+    CONF_UPDATE_INTERVAL,
+)
+
+
+def _select(
+    options: list[str], key: str, **config: Any
+) -> selector.Selector[selector.SelectSelectorConfig]:
+    return selector.SelectSelector(
+        selector.SelectSelectorConfig(
+            options=[{"value": option, "label": option} for option in options],
+            translation_key=key,
+            **config,
+        )
+    )
+
+
+def _entity_error(hass: HomeAssistant, entity_id: Any) -> str | None:
+    state = hass.states.get(entity_id)
+    if state is None:
+        return "entity_not_found"
+    try:
+        float(state.state)
+    except ValueError:
+        return "entity_not_numeric"
+    return None
+
+
+def _tracking_error(user_input: Mapping[str, Any]) -> dict[str, str]:
+    tracking = user_input[CONF_TRACKING_PERIOD]
+    if (
+        tracking != PERIOD_CURRENT_MONTH
+        and tracking not in user_input[CONF_ADDITIONAL_PERIODS]
+    ):
+        return {CONF_TRACKING_PERIOD: "tracking_not_additional"}
+    return {}
+
+
+def _source_schema(defaults: Mapping[str, Any]) -> probatio.Schema:
+    return probatio.Schema(
+        {
+            probatio.Required(
+                CONF_SPOT_SOURCE,
+                default=defaults.get(CONF_SPOT_SOURCE, DEFAULT_SPOT_SOURCE),
+            ): _select([SPOT_SOURCE_SAHKOTIN, SPOT_SOURCE_SENSOR], CONF_SPOT_SOURCE),
+            probatio.Optional(
+                CONF_SPOT_ENTITY_ID,
+                description=(
+                    {"suggested_value": defaults.get(CONF_SPOT_ENTITY_ID)}
+                    if defaults
+                    else None
+                ),
+            ): selector.EntitySelector(
+                selector.EntitySelectorConfig(
+                    filter=selector.EntityWithDeviceFilterSelectorConfig(
+                        domain="sensor"
+                    )
+                )
+            ),
+            probatio.Required(
+                CONF_CONSUMPTION_ENTITY_ID,
+                description=(
+                    {"suggested_value": defaults.get(CONF_CONSUMPTION_ENTITY_ID)}
+                    if defaults
+                    else None
+                ),
+            ): selector.EntitySelector(
+                selector.EntitySelectorConfig(
+                    filter=selector.EntityWithDeviceFilterSelectorConfig(
+                        domain="sensor"
+                    )
+                )
+            ),
+        }
+    )
+
+
+def _merged_schema(defaults: Mapping[str, Any]) -> probatio.Schema:
+    return probatio.Schema(
+        {**_source_schema(defaults).schema, **_settings_schema(defaults).schema}
+    )
+
+
+def _settings_schema(defaults: Mapping[str, Any]) -> probatio.Schema:
+    return probatio.Schema(
+        {
+            probatio.Required(
+                CONF_RESOLUTION,
+                default=defaults.get(CONF_RESOLUTION, DEFAULT_RESOLUTION),
+            ): _select(["hourly", "15min"], CONF_RESOLUTION),
+            probatio.Required(
+                CONF_VAT, default=defaults.get(CONF_VAT, DEFAULT_VAT)
+            ): selector.BooleanSelector(),
+            probatio.Required(
+                CONF_ADDITIONAL_PERIODS,
+                default=defaults.get(
+                    CONF_ADDITIONAL_PERIODS, DEFAULT_ADDITIONAL_PERIODS
+                ),
+            ): _select(
+                list(ALL_PERIOD_IDS[1:]), CONF_ADDITIONAL_PERIODS, multiple=True
+            ),
+            probatio.Required(
+                CONF_TRACKING_PERIOD,
+                default=defaults.get(CONF_TRACKING_PERIOD, DEFAULT_TRACKING_PERIOD),
+            ): _select(list(ALL_PERIOD_IDS), CONF_TRACKING_PERIOD),
+            probatio.Required(
+                CONF_UPDATE_INTERVAL,
+                default=defaults.get(CONF_UPDATE_INTERVAL, DEFAULT_UPDATE_INTERVAL),
+            ): _select(list(UPDATE_INTERVALS), CONF_UPDATE_INTERVAL),
+        }
+    )
+
+
+class KulutusvaikutusConfigFlow(ConfigFlow, domain=DOMAIN):
+    """Handle the Kulutusvaikutus config flow."""
+
+    async def async_step_user(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Handle the single setup form."""
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            if user_input[
+                CONF_SPOT_SOURCE
+            ] == SPOT_SOURCE_SENSOR and not user_input.get(CONF_SPOT_ENTITY_ID):
+                errors[CONF_SPOT_ENTITY_ID] = "spot_entity_required"
+            else:
+                errors = {}
+                for key in (CONF_SPOT_ENTITY_ID, CONF_CONSUMPTION_ENTITY_ID):
+                    entity_id = user_input.get(key)
+                    if entity_id is None:
+                        continue
+                    if (error := _entity_error(self.hass, entity_id)) is not None:
+                        errors[key] = error
+            if not errors:
+                errors = _tracking_error(user_input)
+            if not errors:
+                return self.async_create_entry(
+                    title="Kulutusvaikutus",
+                    data={
+                        key: user_input[key] for key in _DATA_KEYS if key in user_input
+                    },
+                    options={key: user_input[key] for key in _OPTION_KEYS},
+                )
+        return self.async_show_form(
+            step_id="user",
+            data_schema=_merged_schema(user_input or {}),
+            errors=errors,
+        )
+
+    @staticmethod
+    @callback
+    def async_get_options_flow(config_entry: KulutusvaikutusConfigEntry) -> OptionsFlow:
+        """Create the options flow."""
+        return KulutusvaikutusOptionsFlow(config_entry)
+
+
+class KulutusvaikutusOptionsFlow(OptionsFlow):
+    """Edit resolution, VAT basis, periods and update interval."""
+
+    def __init__(self, config_entry: KulutusvaikutusConfigEntry) -> None:
+        """Keep the entry to read the current options from."""
+        self._entry = config_entry
+
+    async def async_step_init(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Handle the options form."""
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            errors = _tracking_error(user_input)
+            if not errors:
+                return self.async_create_entry(title="", data=user_input)
+        return self.async_show_form(
+            step_id="init",
+            data_schema=_settings_schema(
+                user_input if user_input is not None else self._entry.options
+            ),
+            errors=errors,
+        )

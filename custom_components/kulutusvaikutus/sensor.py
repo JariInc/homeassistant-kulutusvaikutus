@@ -1,0 +1,152 @@
+"""Sensors for every billing period and the cheap-electricity ratio.
+
+Consumption effect and weighted average price per billing period, plus the
+cheap-electricity ratio for the tracking period.
+"""
+
+from collections.abc import Callable
+from typing import Any, override
+
+from homeassistant.components.sensor import SensorEntity, SensorStateClass
+from homeassistant.core import HomeAssistant
+from homeassistant.helpers.device_registry import DeviceInfo
+from homeassistant.helpers.entity_platform import AddEntitiesCallback
+from homeassistant.helpers.typing import StateType
+from homeassistant.helpers.update_coordinator import CoordinatorEntity
+
+from .const import DOMAIN
+from .coordinator import (
+    KulutusvaikutusConfigEntry,
+    KulutusvaikutusCoordinator,
+    KulutusvaikutusData,
+    PeriodResult,
+)
+
+_UNIT = "€/kWh"
+
+
+def _device_info(entry: KulutusvaikutusConfigEntry) -> DeviceInfo:
+    return DeviceInfo(identifiers={(DOMAIN, entry.entry_id)}, name="Kulutusvaikutus")
+
+
+def _common_attributes(data: KulutusvaikutusData) -> dict[str, Any]:
+    return {
+        "resolution": data.resolution.value,
+        "vat_included": data.vat,
+        "price_source": data.price_source,
+        "last_update": data.updated.isoformat(),
+    }
+
+
+async def async_setup_entry(
+    hass: HomeAssistant,
+    entry: KulutusvaikutusConfigEntry,
+    async_add_entities: AddEntitiesCallback,
+) -> None:
+    """Add the period sensors and the cheap-electricity ratio."""
+    coordinator = entry.runtime_data.coordinator
+    async_add_entities(
+        [
+            KulutusvaikutusPeriodSensor(
+                coordinator,
+                period,
+                f"consumption_effect_{period}",
+                lambda result: result.effect,
+            )
+            for period in coordinator.period_ids
+        ]
+        + [
+            KulutusvaikutusPeriodSensor(
+                coordinator,
+                period,
+                f"weighted_average_price_{period}",
+                lambda result: result.weighted_average,
+            )
+            for period in coordinator.period_ids
+        ]
+        + [KulutusvaikutusCheapRatioSensor(coordinator)]
+    )
+
+
+class KulutusvaikutusPeriodSensor(
+    CoordinatorEntity[KulutusvaikutusCoordinator], SensorEntity
+):
+    """Consumption effect or weighted average price of one billing period."""
+
+    _attr_has_entity_name = True
+    _attr_native_unit_of_measurement = _UNIT
+    _attr_state_class = SensorStateClass.MEASUREMENT
+    _attr_icon = "mdi:calculator-variant"
+
+    def __init__(
+        self,
+        coordinator: KulutusvaikutusCoordinator,
+        period: str,
+        key: str,
+        value: Callable[[PeriodResult], float | None],
+    ) -> None:
+        """Describe one value of one period."""
+        super().__init__(coordinator)
+        self._period = period
+        self._value = value
+        self._attr_translation_key = key
+        self._attr_unique_id = f"{coordinator.entry.entry_id}-{key}"
+        self._attr_device_info = _device_info(coordinator.entry)
+
+    @property
+    @override
+    def native_value(self) -> StateType:
+        """The period's effect or weighted average, unknown until it has data."""
+        return self._value(self.coordinator.data.periods[self._period])
+
+    @property
+    @override
+    def extra_state_attributes(self) -> dict[str, Any]:
+        """Period bounds, consumption and the source settings."""
+        result = self.coordinator.data.periods[self._period]
+        return {
+            "period_start": result.start.isoformat() if result.start else None,
+            "period_end": result.end.isoformat() if result.end else None,
+            "period_kwh": result.kwh,
+            "intervals": result.intervals,
+            **_common_attributes(self.coordinator.data),
+        }
+
+
+class KulutusvaikutusCheapRatioSensor(
+    CoordinatorEntity[KulutusvaikutusCoordinator], SensorEntity
+):
+    """How far the current price is below the tracking period's weighted average (0 to 1)."""
+
+    _attr_has_entity_name = True
+    _attr_translation_key = "cheap_electricity_ratio"
+    _attr_state_class = SensorStateClass.MEASUREMENT
+    _attr_icon = "mdi:scale-balance"
+
+    def __init__(self, coordinator: KulutusvaikutusCoordinator) -> None:
+        """Track the tracking period's cheap ratio."""
+        super().__init__(coordinator)
+        self._attr_unique_id = f"{coordinator.entry.entry_id}-cheap_electricity_ratio"
+        self._attr_device_info = _device_info(coordinator.entry)
+
+    @property
+    @override
+    def native_value(self) -> StateType:
+        """0 to 1, unknown until a price was sampled."""
+        return self.coordinator.data.cheap_ratio
+
+    @property
+    @override
+    def extra_state_attributes(self) -> dict[str, Any]:
+        """What the ratio is computed from."""
+        data = self.coordinator.data
+        return {
+            "current_price": data.current_price,
+            "weighted_average": self._tracking_weighted_average(data),
+            **_common_attributes(data),
+        }
+
+    @staticmethod
+    def _tracking_weighted_average(data: KulutusvaikutusData) -> float | None:
+        result = data.periods.get(data.tracking_period)
+        return None if result is None else result.weighted_average

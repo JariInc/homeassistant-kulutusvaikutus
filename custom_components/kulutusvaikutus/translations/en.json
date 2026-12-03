@@ -1,0 +1,119 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Kulutusvaikutus",
+        "description": "Choose where the spot price and your consumption come from and which periods to show.",
+        "data": {
+          "spot_source": "Spot price source",
+          "spot_entity_id": "Spot price sensor (only for the sensor source, €/kWh)",
+          "consumption_entity_id": "Consumption sensor (kWh or kW)",
+          "resolution": "Price resolution",
+          "vat": "Prices include VAT",
+          "additional_periods": "Additional periods",
+          "tracking_period": "Tracking period for cheap electricity",
+          "update_interval": "Update interval (minutes)"
+        }
+      },
+      "init": {
+        "title": "Kulutusvaikutus options",
+        "description": "Resolution, VAT basis, periods and update interval.",
+        "data": {
+          "resolution": "Price resolution",
+          "vat": "Prices include VAT",
+          "additional_periods": "Additional periods",
+          "tracking_period": "Tracking period for cheap electricity",
+          "update_interval": "Update interval (minutes)"
+        }
+      }
+    },
+    "error": {
+      "entity_not_found": "Entity not found",
+      "entity_not_numeric": "The entity state is not a number",
+      "spot_entity_required": "Choose a spot price sensor for the sensor source",
+      "tracking_not_additional": "The tracking period must be the current month or one of the additional periods"
+    }
+  },
+  "selector": {
+    "spot_source": {
+      "options": {
+        "sahkotin": "sahkotin.fi",
+        "sensor": "Home Assistant sensor"
+      }
+    },
+    "resolution": {
+      "options": {
+        "hourly": "Hourly",
+        "15min": "15 minutes"
+      }
+    },
+    "additional_periods": {
+      "options": {
+        "7d": "Last 7 days",
+        "14d": "Last 14 days",
+        "30d": "Last 30 days",
+        "60d": "Last 60 days"
+      }
+    },
+    "tracking_period": {
+      "options": {
+        "current_month": "Current month",
+        "7d": "Last 7 days",
+        "14d": "Last 14 days",
+        "30d": "Last 30 days",
+        "60d": "Last 60 days"
+      }
+    },
+    "update_interval": {
+      "options": {
+        "1": "1 minutes",
+        "5": "5 minutes",
+        "15": "15 minutes",
+        "30": "30 minutes",
+        "60": "60 minutes"
+      }
+    }
+  },
+  "entity": {
+    "sensor": {
+      "consumption_effect_current_month": {
+        "name": "Consumption effect (current month)"
+      },
+      "consumption_effect_7d": {
+        "name": "Consumption effect (last 7 days)"
+      },
+      "consumption_effect_14d": {
+        "name": "Consumption effect (last 14 days)"
+      },
+      "consumption_effect_30d": {
+        "name": "Consumption effect (last 30 days)"
+      },
+      "consumption_effect_60d": {
+        "name": "Consumption effect (last 60 days)"
+      },
+      "weighted_average_price_current_month": {
+        "name": "Weighted average price (current month)"
+      },
+      "weighted_average_price_7d": {
+        "name": "Weighted average price (last 7 days)"
+      },
+      "weighted_average_price_14d": {
+        "name": "Weighted average price (last 14 days)"
+      },
+      "weighted_average_price_30d": {
+        "name": "Weighted average price (last 30 days)"
+      },
+      "weighted_average_price_60d": {
+        "name": "Weighted average price (last 60 days)"
+      },
+      "cheap_electricity_ratio": {
+        "name": "Cheap electricity ratio"
+      }
+    },
+    "binary_sensor": {
+      "cheap_electricity": {
+        "name": "Cheap electricity"
+      }
+    }
+  }
+}

@@ -30,6 +30,8 @@ Exit: 100% coverage on `calculation.py`, CSV validation matches reference, no HA
 
 ## Phase 2 — HA scaffolding: config flow + entities (2–3 days)
 
+**Status: done 2026-12-03** (51 tests, 100 % coverage, hassfest green). Deviations found while building: HA 2026.10+ wants `probatio` schemas (not `voluptuous`), `async_setup_entry` must return `bool`, entity object ids are derived by HA from the English entity names, and the test harness `pytest-homeassistant-custom-component` pins the HA release it tests against (2026.10.4 today). The coordinator's sampling hook `_async_sample()` returns `None` until Phase 3 resolves prices and consumption.
+
 Files:
 - `config_flow.py` (UI wizard + options): spot source (sensor vs sahkotin), entity selectors, resolution (hourly/15min), VAT basis (default incl. 25.5 %), additional periods (default `[30]`), tracking period, update interval (1/5/15/30/60). Validation in flow.
 - `sensor.py` (English ids: `consumption_effect`, `weighted_average_price`, `cheap_electricity_ratio`), `binary_sensor.py` (read-only `cheap_electricity`), `coordinator.py` + `__init__.py` (`async_setup_entry`/`async_unload_entry`, `runtime_data`).
