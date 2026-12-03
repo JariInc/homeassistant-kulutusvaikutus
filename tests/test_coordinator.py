@@ -153,7 +153,9 @@ async def test_zero_consumption_still_counts_the_price(
     assert month.kwh == 1.0
     assert month.simple_average == pytest.approx(0.20)
     assert month.weighted_average == pytest.approx(0.30)
-    assert month.effect == pytest.approx(-0.10)
+    assert month.effect == pytest.approx(
+        0.10
+    )  # the price paid above the simple average
 
 
 async def test_unknown_reading_skips_the_interval_once(

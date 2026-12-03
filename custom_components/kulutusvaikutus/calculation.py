@@ -1,7 +1,8 @@
 """Pure kulutusvaikutus math, with no Home Assistant imports.
 
-For a billing period, ``kulutusvaikutus = average spot price - consumption-weighted
-average spot price`` (EUR/kWh). Rows are folded into running sums in O(1) each, so a
+For a billing period, ``kulutusvaikutus = consumption-weighted average spot price -
+average spot price`` (EUR/kWh), signed as on the bill: negative when consumption sat in
+the cheap hours, i.e. a credit. Rows are folded into running sums in O(1) each, so a
 Raspberry Pi never re-scans history on a poll.
 """
 
@@ -83,7 +84,7 @@ class PeriodAggregator:
         simple, weighted = self.simple_average(), self.weighted_average()
         if simple is None or weighted is None:
             return None
-        return simple - weighted
+        return weighted - simple
 
     def cheap_ratio(self, price: float) -> float | None:
         """How far below this period's weighted average a price is: 0 = not below, 1 = below by the average itself."""

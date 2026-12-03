@@ -8,7 +8,7 @@ Home Assistant custom integration that calculates **kulutusvaikutus** (Finnish e
 
 Product requirement (normative):
 
-- Kulutusvaikutus is a Finnish electricity-contract type: **average spot price − consumption-weighted average spot price** for the same period.
+- Kulutusvaikutus is a Finnish electricity-contract type: **consumption-weighted average spot price − average spot price** for the same period, signed as on the bill: negative when consumption sat in the cheap hours, i.e. a credit.
 - Billing period is always a full calendar month; values reset on the 1st (Europe/Helsinki).
 - Sensors per period (§4): consumption effect + consumption-weighted average price. Periods: current month always; last 7/14/30/60 days configurable (default preselect 30).
 - Cheap electricity (§4): boolean driven by current spot vs. tracking-period weighted average; numeric 0–1 linear version.
@@ -18,7 +18,7 @@ Product requirement (normative):
 Formula used for a period:
 
 ```text
-kulutusvaikutus = average_spot_price − consumption_weighted_average_price
+kulutusvaikutus = consumption_weighted_average_price − average_spot_price   (negative = credit, as billed)
 weighted_avg    = Σ(price_i × kWh_i) / Σ(kWh_i)
 average         = mean(price_i) over all intervals in the period
 ```
@@ -26,7 +26,7 @@ average         = mean(price_i) over all intervals in the period
 - Billing period is always a **full calendar month**; values reset on the 1st (Europe/Helsinki).
 - Units: €/kWh for both terms and the difference.
 - Zero-consumption periods: weighted average is undefined → sensor is `unknown`/unavailable, never divide by zero.
-- Sign: bills print kulutusvaikutus as a negative credit line (e.g. −2.16 c/kWh); sensors report the positive saving (0.0216 €/kWh) per the definition above.
+- Sign: the sensors use the bill's sign (§11.14): a saving shows as a negative credit, e.g. −0.0216 €/kWh for a bill line of −2.16 c/kWh.
 
 ## 2. System overview
 
@@ -78,7 +78,7 @@ For **each configured period** (current month always; plus 7/14/30/60-day rollin
 
 | Sensor | Type | Meaning |
 |--------|------|---------|
-| `consumption_effect` | sensor €/kWh | `average − weighted_average` for the period |
+| `consumption_effect` | sensor €/kWh | `weighted_average − average` for the period, signed as on the bill |
 | `weighted_average_price` | sensor €/kWh | consumption-weighted average price for the period |
 
 Plus, relative to the selected **tracking period**:
@@ -188,3 +188,4 @@ Validation happens in the flow (entity exists, sensor is numeric, tracking perio
 11. **Daily sums, day-aligned windows:** periods are sums of Helsinki-day records persisted in the `Store`; a window of N days covers today and the N−1 days before it. Confirmed 2026-12-03.
 12. **Previous month as attributes** on the current-month sensors, not as extra sensors. Confirmed 2026-12-03.
 13. **`ConfigEntryNotReady` until the consumption sensor is usable** (energy or power sensor). Confirmed 2026-12-03.
+14. **Sign follows the bill:** `kulutusvaikutus = weighted_average − average`, so a saving is negative, as on the bill (issue #1; reverses the original definition). Confirmed 2026-12-03.

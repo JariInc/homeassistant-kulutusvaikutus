@@ -72,7 +72,9 @@ async def test_period_sensors_follow_the_finalized_intervals(
 
     effect = hass.states.get(ids["consumption_effect_current_month"])
     weighted = hass.states.get(ids["weighted_average_price_current_month"])
-    assert float(effect.state) == pytest.approx(0.20)  # (0.10 + 0.50) / 2 - 0.10
+    assert float(effect.state) == pytest.approx(
+        -0.20
+    )  # 0.10 - (0.10 + 0.50) / 2, a credit
     assert float(weighted.state) == pytest.approx(0.10)
     assert effect.attributes["unit_of_measurement"] == "€/kWh"
     assert {
@@ -99,7 +101,7 @@ async def test_period_sensors_follow_the_finalized_intervals(
     }
     assert effect.attributes["last_update"]
     assert float(hass.states.get(ids["consumption_effect_7d"]).state) == pytest.approx(
-        0.20
+        -0.20
     )
     assert float(
         hass.states.get(ids["weighted_average_price_30d"]).state

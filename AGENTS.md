@@ -6,13 +6,13 @@ This file + `ARCHITECTURE.md` are the complete working contract for agents: how 
 
 Home Assistant **custom integration** (not a Supervisor addon) that calculates Finnish electricity-contract *kulutusvaikutus* in realtime and exposes it as HA sensors. Lives under `custom_components/kulutusvaikutus/`.
 
-Kulutusvaikutus = consumption-weighted average spot price subtracted from the simple average spot price, per billing period (always full calendar month).
+Kulutusvaikutus = simple average spot price subtracted from the consumption-weighted average spot price, per billing period (always full calendar month). It is signed as on the bill: negative when consumption sat in the cheap hours (a credit).
 
 ## Product requirements (summary)
 
 Full detail in `ARCHITECTURE.md`. If unsure, prefer the behavior below.
 
-- **Definition:** `kulutusvaikutus = average spot price − consumption-weighted average spot price` per period, in €/kWh. Billing period is a full calendar month, resetting on the 1st (Europe/Helsinki).
+- **Definition:** `kulutusvaikutus = consumption-weighted average spot price − average spot price` per period, in €/kWh, signed as on the bill (negative = credit). Billing period is a full calendar month, resetting on the 1st (Europe/Helsinki).
 - **Sensors (per period):** consumption effect + consumption-weighted average price. Periods: current month (always) and configurable last 7/14/30/60 days (default additional period: 30).
 - **Cheap electricity:** boolean `true` when current spot price < tracking period's weighted average; numeric 0–1, where 0 = price ≥ weighted average and 1 = price below the weighted average by at least the average's own size (linear in between); the two never disagree.
 - **Spot price:** either a user-supplied HA sensor (numeric state, €/kWh) or fetched from [sahkotin.fi](https://sahkotin.fi/api) (fetch all available data, cache it, exponential backoff to 15 min, fetch tomorrow after 15:00 EET).

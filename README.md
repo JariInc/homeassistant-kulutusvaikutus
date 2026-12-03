@@ -1,13 +1,13 @@
 # Kulutusvaikutus – Home Assistant -integraatio
 
-**English summary.** This custom integration for Home Assistant calculates the Finnish electricity-contract *kulutusvaikutus* in real time: the billing month's average spot price minus your consumption-weighted average spot price, in €/kWh. It reads spot prices from sahkotin.fi (or your own price sensor) and consumption from an energy or power sensor, exposes the figures per billing month and for day-aligned windows (7/14/30/60 days) as sensors, and provides a "cheap electricity now" indicator. Install it through HACS as a custom repository (category *Integration*), select your price source and consumption sensor, and compare the values with your electricity bill. Requires Home Assistant 2026.12 or newer. The rest of this document is in Finnish.
+**English summary.** This custom integration for Home Assistant calculates the Finnish electricity-contract *kulutusvaikutus* in real time: the billing month's consumption-weighted average spot price minus the simple average spot price, in €/kWh, signed as on the bill (negative = credit). It reads spot prices from sahkotin.fi (or your own price sensor) and consumption from an energy or power sensor, exposes the figures per billing month and for day-aligned windows (7/14/30/60 days) as sensors, and provides a "cheap electricity now" indicator. Install it through HACS as a custom repository (category *Integration*), select your price source and consumption sensor, and compare the values with your electricity bill. Requires Home Assistant 2026.12 or newer. The rest of this document is in Finnish.
 
 ## Mikä tämä on
 
 Kulutusvaikutteisessa sähkösopimuksessa (ns. hybridisopimus) kiinteään perushintaan lisätään tai siitä vähennetään kuukausittainen *kulutusvaikutus*, joka määräytyy kulutuksen ajoituksen perusteella. Tämä integraatio laskee kulutusvaikutuksen reaaliajassa:
 
-- **Kulutusvaikutus** = `pörssisähkön keskihinta − oma kulutuspainotettu keskihinta` (`€/kWh`). Laskutuskausi on aina täysi kalenterikuukausi Suomen aikaa ja nollautuu kuun 1. päivänä.
-- **Etumerkki:** positiivinen arvo tarkoittaa säästöä, eli kulutus on painottunut keskihintaa edullisemmille tunneille. Huomaa, että sähkölaskulla säästö näytetään yleensä miinusmerkkisenä hyvityksenä (esim. laskun `−2,16 snt/kWh` vastaa anturin arvoa `0,0216 €/kWh`).
+- **Kulutusvaikutus** = `oma kulutuspainotettu keskihinta − pörssisähkön keskihinta` (`€/kWh`). Laskutuskausi on aina täysi kalenterikuukausi Suomen aikaa ja nollautuu kuun 1. päivänä.
+- **Etumerkki:** sama kuin sähkölaskussa. Negatiivinen arvo on hyvitys: kulutus on painottunut keskihintaa edullisemmille tunneille (esim. laskun `−2,16 snt/kWh` näkyy anturilla arvona `−0,0216 €/kWh`). Positiivinen arvo tarkoittaa, että kulutus on painottunut kalleimpiin tunteihin.
 - **Liukuvat tarkastelujaksot:** kuluvan kuukauden rinnalle voi valita viimeiset 7, 14, 30 ja 60 vuorokautta (päivätasoisesti: kuluva päivä ja N−1 edellistä päivää).
 - **Halvan sähkön ilmaisin:** kertoo reaaliajassa, alittaako nykyinen pörssihinta valitun vertailujakson painotetun keskihinnan – toisin sanoen, laskeeko sähkön käyttö juuri nyt omaa keskihintaasi.
 

@@ -48,8 +48,8 @@ def test_empty_period_is_unknown() -> None:
 @pytest.mark.parametrize(
     ("cheap_kwh", "expensive_kwh", "weighted", "effect"),
     [
-        (3, 1, 0.15, 0.05),  # load in the cheap hour: positive effect
-        (1, 3, 0.25, -0.05),  # load in the expensive hour: negative effect
+        (3, 1, 0.15, -0.05),  # load in the cheap hour: a credit, as on the bill
+        (1, 3, 0.25, 0.05),  # load in the expensive hour: a surcharge
         (0, 0, None, None),  # no consumption at all: weighted average undefined
     ],
 )
