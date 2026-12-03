@@ -180,7 +180,9 @@ async def test_previous_month_figures_appear_after_a_rollover(
     assert effect.attributes["previous_month"] == (
         first_of_month - timedelta(days=1)
     ).strftime("%Y-%m")
-    assert effect.attributes["previous_month_effect"] == 0.0  # one interval: simple and weighted averages coincide
+    assert (
+        effect.attributes["previous_month_effect"] == 0.0
+    )  # one interval: simple and weighted averages coincide
     assert effect.attributes["previous_month_kwh"] == 1.0
     assert weighted.attributes[
         "previous_month_weighted_average_price"
