@@ -88,7 +88,8 @@ docker run --rm --security-opt label=disable -v "$PWD:/github/workspace" ghcr.io
 
 - GitHub Actions on every push/PR: tests → audit → lint → type check → hassfest.
 - Dependabot (`.github/dependabot.yml`) opens weekly PRs for pinned Actions and for the uv dev toolchain (HA test harness grouped separately from lint/type tooling); CI gates them like any PR.
-- Release: bump `version` in `manifest.json`, merge, push a tag `v<version>`. `.github/workflows/release.yml` re-runs the CI gate (as a reusable workflow), refuses a tag that does not match the manifest, zips `custom_components/kulutusvaikutus` (the HACS asset named in `hacs.json`) and publishes the GitHub release with auto-generated notes (`.github/release.yml` groups by label). MIT licensed; no HACS default-store submission.
+- **Never publish a release or push a version tag unless the maintainer asks for it in the current request.** Committing and pushing to `main` is fine; tagging, `gh release create`, re-uploading release assets and similar release actions need an explicit ask each time.
+- Release (only on request): bump `version` in `manifest.json`, merge, push a tag `v<version>`. `.github/workflows/release.yml` re-runs the CI gate (as a reusable workflow), refuses a tag that does not match the manifest, zips `custom_components/kulutusvaikutus` (the HACS asset named in `hacs.json`) and publishes the GitHub release with auto-generated notes (`.github/release.yml` groups by label). MIT licensed; no HACS default-store submission.
 - Never merge with red CI or <100% coverage.
 
 ## Guardrails
