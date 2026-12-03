@@ -8,7 +8,7 @@ Phased, vertical-slice-first plan. Source of truth for product/design remains `A
 
 Deliverables:
 - `pyproject.toml` (`uv`), `ruff` + `ty` (strict), `pytest`/`pytest-asyncio` config, coverage gate 100%.
-- `custom_components/kulutusvaikutus/manifest.json` (domain, version `0.1.0`, `config_flow: true`, `iot_class`, `integration_type`) + minimal `__init__.py` so `hassfest` passes on an empty shell.
+- `custom_components/kulutusvaikutus/manifest.json` (domain, version `0.1.0`, `config_flow` — `false` until Phase 2 adds `config_flow.py`, hassfest rejects the promise without the file — `iot_class`, `integration_type`) + minimal `__init__.py` so `hassfest` passes on an empty shell.
 - `.github/workflows/ci.yml`: tests → audit → lint → type check → hassfest (already green on empty shell).
 - `hacs.json` (`zip_release` + `filename`) for HACS install.
 
