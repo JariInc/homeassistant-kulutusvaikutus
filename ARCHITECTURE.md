@@ -26,6 +26,7 @@ average         = mean(price_i) over all intervals in the period
 - Billing period is always a **full calendar month**; values reset on the 1st (Europe/Helsinki).
 - Units: €/kWh for both terms and the difference.
 - Zero-consumption periods: weighted average is undefined → sensor is `unknown`/unavailable, never divide by zero.
+- Sign: bills print kulutusvaikutus as a negative credit line (e.g. −2.16 c/kWh); sensors report the positive saving (0.0216 €/kWh) per the definition above.
 
 ## 2. System overview
 
@@ -56,7 +57,7 @@ sahkotin.fi/prices  (+ optional user spot/consumption sensors via HA state machi
 | File | Responsibility |
 |------|----------------|
 | `__init__.py` | `async_setup_entry` / `async_unload_entry`; build coordinator, forward platforms |
-| `manifest.json` | domain, version, `config_flow: true`, `iot_class` (polling), requirements |
+| `manifest.json` | domain, version, `config_flow` (true once `config_flow.py` exists — hassfest rejects the promise before that), `iot_class` (polling), requirements |
 | `config_flow.py` | UI wizard + options flow (see §7) |
 | `coordinator.py` | `DataUpdateCoordinator[KulutusvaikutusData]`; schedules next poll, triggers calculation, publishes results |
 | `prices.py` | sahkotin.fi client, cache, exponential backoff, 15:00 EET tomorrow-fetch |
@@ -151,12 +152,12 @@ Validation happens in the flow (entity exists, sensor is numeric, resolution mat
 - Sensor unavailable (unknown station) → coordinator marks entities unavailable, logs once per failure (not per poll).
 - Invalid sensor state (`unknown`/`unavailable`/non-numeric) → skipped row, not a crash.
 - Month rollover at 00:00 Helsinki time: archives previous month's sums, resets aggregators.
-- DST: all interval math in `Europe/Helsinki` via `zoneinfo`; 15-min boundaries from HA's local midnight, not UTC arithmetic.
+- DST: interval boundaries start from HA's local midnight (`Europe/Helsinki` via `zoneinfo`), not UTC arithmetic. Keep row timestamps themselves as **UTC-aware instants**: Python compares the two instants of the fall-back hour as equal when they carry a Helsinki tzinfo, so local-aware datetimes must never be dict keys or equality operands.
 
 ## 10. Testing & CI
 
 - `pytest`, **100% coverage gate**, `ty` strict, `ruff` check+format, `pip-audit`, `hassfest` — all in GitHub Actions.
-- Validation: CSV fixtures with real price+consumption series, compared against reference (spreadsheet/longform) values.
+- Validation: real price + consumption fixtures per billing month, compared against the bill (`tests/fixtures/<month>.expected.json`; layout in `AGENTS.md` → Testing rules).
 - Edge tests: month boundary, DST shift, zero consumption, negative spot prices, backoff timing (fake clock), sensor `unknown` states.
 - Release: green CI on `main` → automatic GitHub release / HACS version bump via `manifest.json` version.
 
@@ -167,5 +168,5 @@ Validation happens in the flow (entity exists, sensor is numeric, resolution mat
 3. **Naming: English entity ids** (`consumption_effect`, `weighted_average_price`, `cheap_electricity`, `cheap_electricity_ratio`) with Finnish friendly names via translations.
 4. **Cache: `Store` JSON** in `.storage/` (versioned `TypedDict`). Recorder statistics rejected.
 5. **sahkotin.fi: no API key; tomorrow fetch after 15:00 EET** daily. Replaces api.spot-hinta.fi, which stopped answering every endpoint in December 2026.
-6. **Python/HA floor: HA 2026.12.** Drives syntax, `ty` rules, `hassfest` version.
+6. **Python/HA floor: HA 2026.12 → Python ≥ 3.14.2.** Drives syntax, `ty` rules, `hassfest` version.
 7. **VAT basis: user-selectable, default VAT-inclusive (25.5 %, the `vat` flag)** so the sensors match the bill by default. Confirmed 2026-12-03.

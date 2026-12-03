@@ -21,9 +21,9 @@ Full detail in `ARCHITECTURE.md`. If unsure, prefer the behavior below.
 
 ## Stack
 
-- **Python:** Same version as Home Assistant's minimum — HA 2026.12. Check `hassfest` / HA core requirements before adding syntax.
+- **Python:** Same version as Home Assistant's minimum — HA 2026.12 → Python ≥ 3.14.2 (`requires-python` in `pyproject.toml`, `.python-version` 3.14). Check `hassfest` / HA core requirements before adding syntax.
 - **Package manager:** `uv` (`uv sync`, `uv run`, `uv add`). No `pip`/`venv`/`poetry`.
-- **Type checking:** `ty` with strict mode. Every function is typed; no `Any` leaks at boundaries.
+- **Type checking:** `ty` in strict mode = the rules raised to `error` under `[tool.ty.rules]` in `pyproject.toml` (ty has no `--strict` flag). Every function is typed; no `Any` leaks at boundaries.
 - **Tests:** `pytest` + `pytest-asyncio` (HA style). **100% unit coverage required** — no new code without tests.
 - **Lint/format:** `ruff` (`uv run ruff check .` and `ruff format --check .`).
 - **Audit:** `uv run pip-audit` in CI.
@@ -71,12 +71,14 @@ uv run ruff check . && uv run ruff format --check .
 uv run ty check
 uv run pip-audit
 python3 -m script.hassfest  # inside HA dev checkout, or via hassfest action
+# local, without an HA checkout (SELinux hosts need label=disable; a plain bind mount is denied):
+docker run --rm --security-opt label=disable -v "$PWD:/github/workspace" ghcr.io/home-assistant/hassfest
 ```
 
 ## Testing rules
 
 - Unit tests must cover every branch (100% coverage gate).
-- **Validation tests use real data:** CSV fixtures (`tests/fixtures/*.csv` with timestamp, spot price €/kWh, consumption kWh per interval) — compare output against a reference implementation / spreadsheet values. Do not replace real-data tests with synthetic-only ones.
+- **Validation tests use real data:** one triplet per billing month in `tests/fixtures/` — `<month>.csv` (hourly consumption, Datahub export: `Start Time;Quantity`), `<month>.prices.csv` (`timestamp,price` in €/kWh, provenance of real prices in the expected file) and `<month>.expected.json` (the bill's `kwh`, `simple_average`, `weighted_average`, `effect`). `test_calculation.py` picks every `*.expected.json` up automatically; a missing prices file skips only the price test. Do not replace real-data tests with synthetic-only ones.
 - Mock `aiohttp` and HA `Store`; test backoff timings with a fake clock, not real sleeps.
 - Test DST boundaries (March/October), month rollover, 15-min and hourly resolution, empty/zero-consumption windows.
 

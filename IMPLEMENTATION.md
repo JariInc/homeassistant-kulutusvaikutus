@@ -6,6 +6,8 @@ Phased, vertical-slice-first plan. Source of truth for product/design remains `A
 
 ## Phase 0 — Repo + toolchain bootstrap (½ day)
 
+**Status: done 2026-12-03** (CI green; `config_flow` flips to `true` in Phase 2).
+
 Deliverables:
 - `pyproject.toml` (`uv`), `ruff` + `ty` (strict), `pytest`/`pytest-asyncio` config, coverage gate 100%.
 - `custom_components/kulutusvaikutus/manifest.json` (domain, version `0.1.0`, `config_flow` — `false` until Phase 2 adds `config_flow.py`, hassfest rejects the promise without the file — `iot_class`, `integration_type`) + minimal `__init__.py` so `hassfest` passes on an empty shell.
@@ -16,10 +18,12 @@ Exit: `uv sync && uv run pytest && uv run ruff check . && uv run ty check` all g
 
 ## Phase 1 — Pure calculation core (2–3 days, do first)
 
+**Status: done 2026-12-03** (25 tests, 100 % branch coverage, bill reproduced).
+
 Files:
 - `custom_components/kulutusvaikutus/calculation.py` (NO HA imports): `PriceRow(timestamp, price, kwh)`, `PeriodAggregator` (running `sum_price`, `sum_price_kwh`, `sum_kwh`, `count`), `effect()`, `weighted_average()`, `simple_average()`, `cheap_ratio()`, `cheap_bool()`. Handles zero-consumption (→ `None`/`unknown`), negative prices, ≤0 weighted avg edge.
 - `custom_components/kulutusvaikutus/const.py`: period defs (current month, 7/14/30/60), resolution enum, timezone.
-- `tests/test_calculation.py` + `tests/fixtures/*.csv` (user-provided real Finnish data): timestamp, spot €/kWh, kWh per interval; compare vs reference values. Edge: DST March/October, month rollover, 15min vs hourly, empty window.
+- `tests/test_calculation.py` + `tests/fixtures/` — one triplet per month: `<month>.csv` (Datahub consumption export), `<month>.prices.csv` (sahkotin.fi, €/kWh), `<month>.expected.json` (bill values); layout documented in `AGENTS.md` → Testing rules. Edge: DST March/October, month rollover, 15min vs hourly, empty window.
 - `tests/conftest.py`.
 
 Exit: 100% coverage on `calculation.py`, CSV validation matches reference, no HA deps (`grep homeassistant` empty). **Gate before any HA work.**
@@ -55,7 +59,7 @@ Exit: cold-start test restores correct averages; manual HA soak test on Pi for 2
 ## Phase 5 — Release pipeline (1 day)
 
 - `.github/workflows/release.yml`: on `v*` tag or `release: published` — re-run CI gate, zip `custom_components/kulutusvaikutus`, attach as release asset, stamp version from `manifest.json`.
-- HACS repo listing (`hacs/integration` entry), GitHub release notes template.
+- HACS repo listing (`hacs/integration` entry), GitHub release notes template. Default-store listing also needs an OSI-approved `LICENSE` file (none in the repo yet).
 - Tags: `v0.1.0` (first HACS version), then semver.
 
 Exit: tag push → green CI → HACS release asset visible; install via HACS end-to-end verified.
