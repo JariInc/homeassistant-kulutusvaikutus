@@ -1,0 +1,76 @@
+"""Pure kulutusvaikutus math, with no Home Assistant imports.
+
+For a billing period, ``kulutusvaikutus = average spot price - consumption-weighted
+average spot price`` (EUR/kWh). Rows are folded into running sums in O(1) each, so a
+Raspberry Pi never re-scans history on a poll.
+"""
+
+from dataclasses import dataclass
+from datetime import datetime
+from zoneinfo import ZoneInfo
+
+from .const import TIME_ZONE
+
+_HELSINKI = ZoneInfo(TIME_ZONE)
+
+
+@dataclass(frozen=True, slots=True)
+class PriceRow:
+    """One billing interval: spot price (EUR/kWh) and consumption (kWh) in it."""
+
+    # Interval start, tz-aware. Use it in UTC for identity: Python calls the two instants of
+    # the fall-back hour equal when they share a Helsinki tzinfo.
+    timestamp: datetime
+    price: float
+    kwh: float
+
+
+def month_key(timestamp: datetime) -> str:
+    """Billing period of a row as "YYYY-MM": the calendar month in Europe/Helsinki."""
+    return timestamp.astimezone(_HELSINKI).strftime("%Y-%m")
+
+
+@dataclass(slots=True)
+class PeriodAggregator:
+    """Running sums for one billing period: add rows, read the averages, never re-scan."""
+
+    sum_price: float = 0.0
+    sum_price_kwh: float = 0.0
+    sum_kwh: float = 0.0
+    count: int = 0
+
+    def add(self, row: PriceRow) -> None:
+        """Fold one interval into the running sums."""
+        self.sum_price += row.price
+        self.sum_price_kwh += row.price * row.kwh
+        self.sum_kwh += row.kwh
+        self.count += 1
+
+    def simple_average(self) -> float | None:
+        """Mean of the interval prices; None for an empty period."""
+        return self.sum_price / self.count if self.count else None
+
+    def weighted_average(self) -> float | None:
+        """Consumption-weighted mean price; None when the period used no electricity."""
+        return self.sum_price_kwh / self.sum_kwh if self.sum_kwh else None
+
+    def effect(self) -> float | None:
+        """Kulutusvaikutus of the period; None when the weighted average is undefined."""
+        simple, weighted = self.simple_average(), self.weighted_average()
+        if simple is None or weighted is None:
+            return None
+        return simple - weighted
+
+    def cheap_ratio(self, price: float) -> float | None:
+        """How cheap a price is against this period: 0 = not below the weighted average, 1 = free."""
+        weighted = self.weighted_average()
+        if weighted is None:
+            return None
+        if weighted <= 0:
+            return 1.0 if price <= 0 else 0.0
+        return max(0.0, min(1.0, (weighted - price) / weighted))
+
+    def cheap_bool(self, price: float) -> bool | None:
+        """True when consuming now would lower this period's weighted average."""
+        weighted = self.weighted_average()
+        return None if weighted is None else price < weighted

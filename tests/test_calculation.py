@@ -1,0 +1,233 @@
+"""Tests for the pure kulutusvaikutus math."""
+
+from collections.abc import Iterable
+from datetime import UTC, datetime, timedelta
+import json
+from math import fsum
+from zoneinfo import ZoneInfo
+
+import pytest
+
+from custom_components.kulutusvaikutus.calculation import (
+    PeriodAggregator,
+    PriceRow,
+    month_key,
+)
+from tests.conftest import FIXTURES, load_consumption, load_prices
+
+HELSINKI = ZoneInfo("Europe/Helsinki")
+
+# The bill prints cents per kWh with two decimals.
+BILL_ACCURACY = 5e-5
+
+REAL_MONTHS = sorted(
+    path.name.removesuffix(".expected.json")
+    for path in FIXTURES.glob("*.expected.json")
+)
+
+
+def aggregate(rows: Iterable[PriceRow]) -> PeriodAggregator:
+    agg = PeriodAggregator()
+    for row in rows:
+        agg.add(row)
+    return agg
+
+
+def test_empty_period_is_unknown() -> None:
+    agg = PeriodAggregator()
+    assert agg.simple_average() is None
+    assert agg.weighted_average() is None
+    assert agg.effect() is None
+    assert agg.cheap_ratio(0.05) is None
+    assert agg.cheap_bool(0.05) is None
+
+
+@pytest.mark.parametrize(
+    ("cheap_kwh", "expensive_kwh", "weighted", "effect"),
+    [
+        (3, 1, 0.15, 0.05),  # load in the cheap hour: positive effect
+        (1, 3, 0.25, -0.05),  # load in the expensive hour: negative effect
+        (0, 0, None, None),  # no consumption at all: weighted average undefined
+    ],
+)
+def test_effect_sign_follows_when_the_electricity_was_used(
+    cheap_kwh: float, expensive_kwh: float, weighted: float | None, effect: float | None
+) -> None:
+    agg = aggregate(
+        [
+            PriceRow(datetime(2026, 9, 1, tzinfo=HELSINKI), 0.10, cheap_kwh),
+            PriceRow(datetime(2026, 9, 1, 1, tzinfo=HELSINKI), 0.30, expensive_kwh),
+        ]
+    )
+    assert agg.sum_kwh == cheap_kwh + expensive_kwh
+    assert agg.simple_average() == pytest.approx(0.20)
+    assert agg.weighted_average() == pytest.approx(weighted)
+    assert agg.effect() == pytest.approx(effect)
+
+
+def test_negative_prices_are_just_numbers() -> None:
+    agg = aggregate(
+        PriceRow(datetime(2026, 9, 1, tzinfo=HELSINKI), price, 1.0)
+        for price in (-0.02, 0.10, 0.30)
+    )
+    assert agg.weighted_average() == pytest.approx(0.38 / 3)
+    assert agg.effect() == pytest.approx(0)
+    # below zero counts as fully cheap even against a positive average
+    assert agg.cheap_ratio(-0.02) == 1.0
+    assert agg.cheap_bool(-0.02) is True
+
+
+# A period whose weighted average is exactly 0.10 EUR/kWh.
+CHEAP_PERIOD = aggregate([PriceRow(datetime(2026, 9, 1, tzinfo=HELSINKI), 0.10, 1.0)])
+
+
+@pytest.mark.parametrize(
+    ("price", "expected"),
+    [
+        (0.15, 0.0),  # above the average: not cheap
+        (0.10, 0.0),  # exactly the average is not cheap
+        (0.05, 0.5),
+        (0.00, 1.0),
+        (-0.05, 1.0),  # clamped: nothing is more than free
+    ],
+)
+def test_cheap_ratio_ramp(price: float, expected: float) -> None:
+    assert CHEAP_PERIOD.cheap_ratio(price) == pytest.approx(expected)
+
+
+@pytest.mark.parametrize(("price", "expected"), [(0.10, False), (0.05, True)])
+def test_cheap_bool(price: float, expected: bool) -> None:
+    assert CHEAP_PERIOD.cheap_bool(price) is expected
+
+
+def test_negative_weighted_average() -> None:
+    agg = aggregate([PriceRow(datetime(2026, 9, 1, tzinfo=HELSINKI), -0.01, 1.0)])
+    # a negative average makes the ratio meaningless: the spec says price <= 0 is fully cheap
+    assert agg.cheap_ratio(0.0) == 1.0
+    assert agg.cheap_ratio(-0.02) == 1.0
+    assert agg.cheap_ratio(0.01) == 0.0
+    # the boolean is the literal "price < weighted average", so it can disagree with the ratio
+    assert agg.cheap_bool(-0.02) is True
+    assert agg.cheap_bool(-0.005) is False
+    assert agg.cheap_bool(0.01) is False
+
+
+@pytest.mark.parametrize(
+    ("utc", "expected"),
+    [
+        (
+            "2026-08-31T21:00:00Z",
+            "2026-09",
+        ),  # midnight in Helsinki is 21:00 UTC in summer
+        ("2026-09-30T20:00:00Z", "2026-09"),
+        ("2026-09-30T21:00:00Z", "2026-10"),  # the October billing month starts here
+        (
+            "2026-10-31T22:00:00Z",
+            "2026-11",
+        ),  # after the DST change midnight is 22:00 UTC
+    ],
+)
+def test_month_key_is_the_helsinki_calendar_month(utc: str, expected: str) -> None:
+    assert month_key(datetime.fromisoformat(utc)) == expected
+
+
+def test_month_rollover_starts_a_fresh_period() -> None:
+    periods: dict[str, PeriodAggregator] = {}
+    for row in (
+        PriceRow(datetime(2026, 9, 30, 23, tzinfo=HELSINKI), 0.10, 1.0),
+        PriceRow(datetime(2026, 10, 1, 0, tzinfo=HELSINKI), 0.30, 1.0),
+    ):
+        periods.setdefault(month_key(row.timestamp), PeriodAggregator()).add(row)
+    assert list(periods) == ["2026-09", "2026-10"]
+    assert [agg.sum_price for agg in periods.values()] == [0.10, 0.30]
+
+
+def hourly_rows(day: datetime) -> list[PriceRow]:
+    """One row per clock hour of a Helsinki day, from local midnight in absolute time."""
+    end = (day + timedelta(days=1)).astimezone(UTC)
+    clock = day.astimezone(UTC)
+    rows: list[PriceRow] = []
+    while clock < end:
+        rows.append(PriceRow(clock.astimezone(HELSINKI), 0.10, 1.0))
+        clock += timedelta(hours=1)
+    return rows
+
+
+@pytest.mark.parametrize(
+    ("day", "hours"),
+    [
+        (datetime(2026, 3, 29, tzinfo=HELSINKI), 23),  # clocks forward at 03:00 EET
+        (datetime(2026, 10, 25, tzinfo=HELSINKI), 25),  # clocks back at 04:00 EEST
+        (datetime(2026, 9, 15, tzinfo=HELSINKI), 24),
+    ],
+)
+def test_dst_days_have_23_or_25_hourly_rows(day: datetime, hours: int) -> None:
+    agg = aggregate(hourly_rows(day))
+    assert agg.count == hours
+    assert agg.sum_kwh == hours
+    assert agg.simple_average() == pytest.approx(0.10)
+
+
+def test_fall_back_hour_is_two_instants() -> None:
+    """The repeated hour is two instants, even though Python calls them equal as Helsinki time."""
+    rows = hourly_rows(datetime(2026, 10, 25, tzinfo=HELSINKI))
+    assert len({row.timestamp.astimezone(UTC) for row in rows}) == 25
+    assert len({row.timestamp.replace(tzinfo=None) for row in rows}) == 24
+
+
+def test_quarter_hour_and_hourly_rows_agree() -> None:
+    """Splitting every hour into four equal 15-minute rows changes no result."""
+    hourly = [
+        PriceRow(datetime(2026, 9, 1, hour, tzinfo=HELSINKI), price, kwh)
+        for hour, (price, kwh) in enumerate(((0.05, 1.0), (0.25, 2.0), (0.10, 0.5)))
+    ]
+    quarter_hour = [
+        PriceRow(row.timestamp + timedelta(minutes=15 * step), row.price, row.kwh / 4)
+        for row in hourly
+        for step in range(4)
+    ]
+    hourly_agg, quarter_agg = aggregate(hourly), aggregate(quarter_hour)
+    assert quarter_agg.count == 4 * hourly_agg.count
+    assert quarter_agg.sum_kwh == pytest.approx(hourly_agg.sum_kwh)
+    assert quarter_agg.simple_average() == pytest.approx(hourly_agg.simple_average())
+    assert quarter_agg.weighted_average() == pytest.approx(
+        hourly_agg.weighted_average()
+    )
+    assert quarter_agg.effect() == pytest.approx(hourly_agg.effect())
+
+
+@pytest.mark.parametrize("month", REAL_MONTHS)
+def test_real_consumption_matches_the_bill(month: str) -> None:
+    """Real metering data for one billing month adds up to the consumption on the bill."""
+    expected = json.loads((FIXTURES / f"{month}.expected.json").read_text())
+    consumption = load_consumption(FIXTURES / f"{month}.csv")
+    assert len(consumption) == 720
+    assert {month_key(start) for start in consumption} == {expected["period"]}
+    agg = aggregate(PriceRow(start, 0.0, kwh) for start, kwh in consumption.items())
+    assert agg.count == 720
+    assert agg.sum_kwh == pytest.approx(expected["kwh"], abs=0.005)
+
+
+@pytest.mark.parametrize("month", REAL_MONTHS)
+def test_real_prices_match_the_bill(month: str) -> None:
+    """Real prices and consumption reproduce the averages and the effect on the bill."""
+    prices_path = FIXTURES / f"{month}.prices.csv"
+    if not prices_path.is_file():
+        pytest.skip(f"{prices_path.name} (hourly spot prices) is not provided yet")
+    expected = json.loads((FIXTURES / f"{month}.expected.json").read_text())
+    consumption = load_consumption(FIXTURES / f"{month}.csv")
+    prices = load_prices(prices_path)
+    agg = aggregate(
+        PriceRow(start, prices[start], kwh) for start, kwh in consumption.items()
+    )
+    # an independent exact sum over the same rows
+    assert agg.weighted_average() == pytest.approx(
+        fsum(prices[s] * k for s, k in consumption.items()) / agg.sum_kwh
+    )
+    assert agg.simple_average() == pytest.approx(
+        expected["simple_average"], abs=BILL_ACCURACY
+    )
+    assert agg.weighted_average() == pytest.approx(
+        expected["weighted_average"], abs=BILL_ACCURACY
+    )
+    assert agg.effect() == pytest.approx(expected["effect"], abs=BILL_ACCURACY)
