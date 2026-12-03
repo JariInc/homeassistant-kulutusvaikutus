@@ -11,8 +11,10 @@ import pytest
 from custom_components.kulutusvaikutus.calculation import (
     PeriodAggregator,
     PriceRow,
+    interval_start,
     month_key,
 )
+from custom_components.kulutusvaikutus.const import Resolution
 from tests.conftest import FIXTURES, load_consumption, load_prices
 
 HELSINKI = ZoneInfo("Europe/Helsinki")
@@ -269,3 +271,29 @@ def test_real_prices_match_the_bill(month: str) -> None:
         expected["weighted_average"], abs=BILL_ACCURACY
     )
     assert agg.effect() == pytest.approx(expected["effect"], abs=BILL_ACCURACY)
+
+
+def test_hourly_interval_start_is_a_utc_instant() -> None:
+    assert interval_start(
+        datetime.fromisoformat("2026-09-01T10:37:21+03:00"), Resolution.HOURLY
+    ) == datetime.fromisoformat("2026-09-01T07:00:00+00:00")
+
+
+def test_quarter_hour_interval_start() -> None:
+    assert interval_start(
+        datetime.fromisoformat("2026-09-01T10:37:21+03:00"), Resolution.QUARTER_HOUR
+    ) == datetime.fromisoformat("2026-09-01T07:30:00+00:00")
+
+
+def test_interval_start_across_dst() -> None:
+    """Boundaries follow Helsinki wall-clock time, which is what the price source uses too."""
+    spring = datetime.fromisoformat("2026-03-29T03:30:00+03:00")  # the first EEST hour
+    assert interval_start(spring, Resolution.HOURLY) == datetime.fromisoformat(
+        "2026-03-29T00:00:00+00:00"
+    )
+    autumn = datetime.fromisoformat(
+        "2026-10-25T02:30:00+02:00"
+    )  # the repeated hour, second time round
+    assert interval_start(autumn, Resolution.HOURLY) == datetime.fromisoformat(
+        "2026-10-25T00:00:00+00:00"
+    )

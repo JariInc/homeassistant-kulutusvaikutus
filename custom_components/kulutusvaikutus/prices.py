@@ -1,0 +1,251 @@
+"""Spot price sources.
+
+sahkotin.fi: a Store-backed cache filled by range fetches that back off exponentially,
+serving cached prices while failing. Or the user's own price sensor, sampled every poll.
+"""
+
+from collections.abc import Callable
+from datetime import UTC, datetime, timedelta
+import logging
+from typing import Any, Protocol, TypedDict
+
+from aiohttp import ClientError
+from homeassistant.config_entries import ConfigEntry
+from homeassistant.core import HomeAssistant, State
+from homeassistant.helpers.aiohttp_client import async_get_clientsession
+from homeassistant.helpers.storage import Store
+from homeassistant.util import dt as dt_util
+
+from .calculation import interval_start
+from .const import (
+    CONF_RESOLUTION,
+    CONF_SPOT_ENTITY_ID,
+    CONF_SPOT_SOURCE,
+    CONF_VAT,
+    DOMAIN,
+    SPOT_SOURCE_SAHKOTIN,
+    SPOT_SOURCE_SENSOR,
+    Resolution,
+)
+
+_LOGGER = logging.getLogger(__name__)
+
+SAHKOTIN_URL = "https://sahkotin.fi/prices"
+_PRICE_STORE_VERSION = 1
+_RETENTION = timedelta(days=60)
+# Prices are fetched through the end of tomorrow; day-ahead data arrives around 14:00 EET.
+FETCH_AHEAD = timedelta(days=2)
+_BACKOFF_START = timedelta(seconds=30)
+_BACKOFF_CAP = timedelta(minutes=15)
+
+
+def numeric_state(state: State | None) -> float | None:
+    """The numeric state of an entity, or None when it is missing, unknown, unavailable or not a number."""
+    if state is None or state.state in ("unknown", "unavailable"):
+        return None
+    try:
+        return float(state.state)
+    except ValueError:
+        return None
+
+
+class PriceSource(Protocol):
+    """What the coordinator needs from a spot price source."""
+
+    async def async_sample(self, now: datetime) -> None:
+        """Note the current price, if the source has a notion of 'current'."""
+
+    async def async_price(self, interval: datetime) -> float | None:
+        """Price (EUR/kWh) of the interval starting at `interval`, or None if unknown."""
+
+    async def async_prefetch(self, now: datetime) -> None:
+        """Make sure prices exist for [now, end of tomorrow)."""
+
+
+class _PriceCache(TypedDict):
+    """Stored rows: UTC interval start (ISO 8601) and EUR/kWh."""
+
+    prices: list[list[str | float]]
+
+
+def _iso(moment: datetime) -> str:
+    """sahkotin.fi's timestamp format: UTC with milliseconds and a Z suffix."""
+    return (
+        moment.astimezone(UTC).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+    )
+
+
+def _intervals(start: datetime, end: datetime, step: timedelta) -> list[datetime]:
+    moments = []
+    moment = start
+    while moment < end:
+        moments.append(moment)
+        moment += step
+    return moments
+
+
+class SahkotinSource:
+    """sahkotin.fi prices (EUR/MWh in, EUR/kWh out), cached in HA storage.
+
+    Fetches are only made for ranges the cache lacks; after a failure the next attempt
+    waits 30 s, doubling up to 15 min, while cached prices keep being served.
+    """
+
+    def __init__(
+        self,
+        hass: HomeAssistant,
+        entry: ConfigEntry[Any],
+        *,
+        session: Any | None = None,
+        now: Callable[[], datetime] = dt_util.utcnow,
+    ) -> None:
+        """Use the HA aiohttp session and the real clock unless told otherwise."""
+        self._hass = hass
+        self._resolution = Resolution(entry.options[CONF_RESOLUTION])
+        self._vat: bool = entry.options[CONF_VAT]
+        self._session = (
+            session if session is not None else async_get_clientsession(hass)
+        )
+        self._now = now
+        self._store: Store[_PriceCache] = Store(
+            hass, _PRICE_STORE_VERSION, f"{DOMAIN}_{entry.entry_id}_prices"
+        )
+        self._prices: dict[datetime, float] = {}
+        self._loaded = False
+        self._failures = 0
+        self._retry_at: datetime | None = None
+
+    @property
+    def interval(self) -> timedelta:
+        """Length of one price interval."""
+        return (
+            timedelta(hours=1)
+            if self._resolution is Resolution.HOURLY
+            else timedelta(minutes=15)
+        )
+
+    async def async_sample(self, now: datetime) -> None:
+        """The cache is the truth; there is nothing to sample."""
+
+    async def async_prefetch(self, now: datetime) -> None:
+        """Fetch whatever is missing up to the end of tomorrow."""
+        start = interval_start(now, self._resolution)
+        end = now + FETCH_AHEAD
+        first_missing = next(
+            (
+                moment
+                for moment in _intervals(start, end, self.interval)
+                if moment not in self._prices
+            ),
+            None,
+        )
+        if first_missing is not None:
+            await self._async_fetch(first_missing, end)
+
+    async def async_price(self, interval: datetime) -> float | None:
+        """A cached price, fetched first if the cache lacks it."""
+        await self._async_load()
+        if interval not in self._prices:
+            await self._async_fetch(interval, self._now() + FETCH_AHEAD)
+        return self._prices.get(interval)
+
+    async def _async_request(
+        self, start: datetime, end: datetime
+    ) -> list[tuple[datetime | None, float]]:
+        params = {"start": _iso(start), "end": _iso(end)}
+        if self._resolution is Resolution.QUARTER_HOUR:
+            params["quarter"] = ""
+        if self._vat:
+            params["vat"] = ""
+        response = await self._session.get(SAHKOTIN_URL, params=params)
+        if response.status != 200:
+            raise ClientError(f"HTTP {response.status}")
+        # sahkotin.fi sends Content-Type text/plain; parse the body as JSON regardless
+        data = await response.json(content_type=None)
+        return [
+            (dt_util.parse_datetime(row["date"]), row["value"])
+            for row in data["prices"]
+        ]
+
+    async def _async_load(self) -> None:
+        if self._loaded:
+            return
+        self._loaded = True
+        cache = await self._store.async_load()
+        self._prices = {
+            _parse(ts): float(price) for ts, price in (cache or {}).get("prices", [])
+        }
+
+    async def _async_fetch(self, start: datetime, end: datetime) -> None:
+        now = self._now()
+        if self._retry_at is not None and now < self._retry_at:
+            return
+        try:
+            rows = await self._async_request(start, end)
+        except (ClientError, TimeoutError, KeyError, TypeError, ValueError) as err:
+            self._failures += 1
+            delay = min(_BACKOFF_START * 2 ** (self._failures - 1), _BACKOFF_CAP)
+            self._retry_at = now + delay
+            _LOGGER.warning("sahkotin.fi fetch failed (%s); retrying in %s", err, delay)
+            return
+        for moment, value in rows:
+            if moment is not None:
+                self._prices[moment.astimezone(UTC)] = float(value) / 1000
+        self._failures = 0
+        self._retry_at = None
+        cutoff = now - _RETENTION
+        self._prices = {
+            moment: price for moment, price in self._prices.items() if moment >= cutoff
+        }
+        await self._store.async_save(
+            {
+                "prices": [
+                    [_iso(moment), price]
+                    for moment, price in sorted(self._prices.items())
+                ]
+            }
+        )
+
+
+class SensorSource:
+    """The user's own spot price sensor, sampled every poll and kept per interval."""
+
+    def __init__(self, hass: HomeAssistant, entry: ConfigEntry[Any]) -> None:
+        """Read the entity named in the entry."""
+        self._hass = hass
+        self._entity_id: str = entry.data[CONF_SPOT_ENTITY_ID]
+        self._resolution = Resolution(entry.options[CONF_RESOLUTION])
+        self._samples: dict[datetime, float] = {}
+
+    async def async_sample(self, now: datetime) -> None:
+        """Keep the latest numeric state seen in the current interval."""
+        price = numeric_state(self._hass.states.get(self._entity_id))
+        if price is not None:
+            self._samples[interval_start(now, self._resolution)] = price
+        cutoff = interval_start(now, self._resolution) - timedelta(days=1)
+        self._samples = {
+            moment: price for moment, price in self._samples.items() if moment >= cutoff
+        }
+
+    async def async_prefetch(self, now: datetime) -> None:
+        """There is nothing to fetch."""
+
+    async def async_price(self, interval: datetime) -> float | None:
+        """The latest sample taken in the interval."""
+        return self._samples.get(interval)
+
+
+def create_price_source(hass: HomeAssistant, entry: ConfigEntry[Any]) -> PriceSource:
+    """The source the entry is configured for."""
+    if entry.data[CONF_SPOT_SOURCE] == SPOT_SOURCE_SENSOR:
+        return SensorSource(hass, entry)
+    assert (
+        entry.data.get(CONF_SPOT_SOURCE, SPOT_SOURCE_SAHKOTIN) == SPOT_SOURCE_SAHKOTIN
+    )
+    return SahkotinSource(hass, entry)
+
+
+def _parse(value: object) -> datetime:
+    parsed = dt_util.parse_datetime(str(value))
+    assert parsed is not None, value
+    return parsed.astimezone(UTC)

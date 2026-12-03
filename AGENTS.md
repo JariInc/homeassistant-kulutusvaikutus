@@ -80,7 +80,7 @@ docker run --rm --security-opt label=disable -v "$PWD:/github/workspace" ghcr.io
 
 - Unit tests must cover every branch (100% coverage gate).
 - **Validation tests use real data:** one triplet per billing month in `tests/fixtures/` — `<month>.csv` (hourly consumption, Datahub export: `Start Time;Quantity`), `<month>.prices.csv` (`timestamp,price` in €/kWh, provenance of real prices in the expected file) and `<month>.expected.json` (the bill's `kwh`, `simple_average`, `weighted_average`, `effect`). `test_calculation.py` picks every `*.expected.json` up automatically; a missing prices file skips only the price test. Do not replace real-data tests with synthetic-only ones.
-- HA tests use the `hass` / `enable_custom_integrations` fixtures from `pytest-homeassistant-custom-component`; drive the coordinator through its `_async_sample()` hook (patched to return `PriceRow`s), not through private bookkeeping.
+- HA tests use the `hass` / `enable_custom_integrations` fixtures from `pytest-homeassistant-custom-component`. Drive the coordinator like production does: patch `homeassistant.util.dt.utcnow`, publish the consumption sensor's state and refresh (helpers `poll()` / `make_coordinator()` / `FakeSource` in `tests/test_coordinator.py`); mock sahkotin.fi with `aioclient_mock` (first registration wins; recent dates, the client trims prices older than 60 days).
 - Mock `aiohttp` and HA `Store`; test backoff timings with a fake clock, not real sleeps.
 - Test DST boundaries (March/October), month rollover, 15-min and hourly resolution, empty/zero-consumption windows.
 

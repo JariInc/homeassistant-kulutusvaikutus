@@ -69,13 +69,17 @@ def _entity_error(hass: HomeAssistant, entity_id: Any) -> str | None:
     return None
 
 
-def _tracking_error(user_input: Mapping[str, Any]) -> dict[str, str]:
+def _settings_error(user_input: Mapping[str, Any]) -> dict[str, str]:
+    """The tracking period must be a configured period and the poll must not be slower than the prices."""
     tracking = user_input[CONF_TRACKING_PERIOD]
     if (
         tracking != PERIOD_CURRENT_MONTH
         and tracking not in user_input[CONF_ADDITIONAL_PERIODS]
     ):
         return {CONF_TRACKING_PERIOD: "tracking_not_additional"}
+    longest_poll = 15 if user_input[CONF_RESOLUTION] == "15min" else 60
+    if int(user_input[CONF_UPDATE_INTERVAL]) > longest_poll:
+        return {CONF_UPDATE_INTERVAL: "interval_too_long"}
     return {}
 
 
@@ -176,7 +180,7 @@ class KulutusvaikutusConfigFlow(ConfigFlow, domain=DOMAIN):
                     if (error := _entity_error(self.hass, entity_id)) is not None:
                         errors[key] = error
             if not errors:
-                errors = _tracking_error(user_input)
+                errors = _settings_error(user_input)
             if not errors:
                 return self.async_create_entry(
                     title="Kulutusvaikutus",
@@ -211,7 +215,7 @@ class KulutusvaikutusOptionsFlow(OptionsFlow):
         """Handle the options form."""
         errors: dict[str, str] = {}
         if user_input is not None:
-            errors = _tracking_error(user_input)
+            errors = _settings_error(user_input)
             if not errors:
                 return self.async_create_entry(title="", data=user_input)
         return self.async_show_form(

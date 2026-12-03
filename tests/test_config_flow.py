@@ -124,7 +124,7 @@ async def test_options_flow_updates_settings(hass, mock_entry) -> None:
         **MOCK_OPTIONS,
         CONF_VAT: False,
         CONF_RESOLUTION: "15min",
-        CONF_UPDATE_INTERVAL: "60",
+        CONF_UPDATE_INTERVAL: "15",  # 15-minute prices may not be polled more slowly
     }
     result = await hass.config_entries.options.async_configure(
         result["flow_id"], new_options
@@ -148,3 +148,17 @@ async def test_options_flow_rejects_unconfigured_tracking_period(
     assert result["type"] is FlowResultType.FORM
     assert result["errors"] == {CONF_TRACKING_PERIOD: "tracking_not_additional"}
     assert mock_entry.options[CONF_TRACKING_PERIOD] == PERIOD_CURRENT_MONTH
+
+
+async def test_poll_may_not_be_slower_than_15_minute_prices(hass, mock_entry) -> None:
+    hass.states.async_set("sensor.meter", "1")
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": config_entries.SOURCE_USER}
+    )
+
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"],
+        {**USER_INPUT, CONF_RESOLUTION: "15min", CONF_UPDATE_INTERVAL: "30"},
+    )
+
+    assert result["errors"] == {CONF_UPDATE_INTERVAL: "interval_too_long"}

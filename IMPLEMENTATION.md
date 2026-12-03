@@ -42,6 +42,8 @@ Exit: installable in HA dev, config flow completes, sensors show values against 
 
 ## Phase 3 — Spot price client + cache (2–3 days)
 
+**Status: done 2026-12-03** (80 tests, 100 % coverage). Deviations: the `Store` persists price rows only — the aggregated sums follow in Phase 4; the daily tomorrow-fetch is a point-in-time timer for the next 15:00 Helsinki (DST-correct) rather than a fixed UTC hour; the user-sensor spot source applies no VAT conversion. Confirmed with the maintainer: the poll interval may not exceed the price interval (enforced in the flow), and there is no backfill of the month from statistics or the recorder.
+
 Files:
 - `prices.py`: sahkotin.fi client (public GET, no key; endpoint, flags, units and quirks in `ARCHITECTURE.md` §6) — fetch **all available data** per range, interval-aligned to `Europe/Helsinki`. User-sensor mode reads numeric state (€/kWh). Exponential backoff capped 15 min (fake-clock tested). Tomorrow fetch after 15:00 EET via `async_track_utc_time_change`.
 - Cache: HA `Store` (`.storage/`, versioned `TypedDict`) persisting cached price rows + aggregated sums (not full recorder history). Serve stale on failure; `unknown` only when no row for "now". Incremental fetch (missing ranges only).

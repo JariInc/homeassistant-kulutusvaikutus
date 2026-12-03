@@ -10,6 +10,7 @@ from custom_components.kulutusvaikutus.const import (
     DOMAIN,
 )
 from custom_components.kulutusvaikutus.coordinator import KulutusvaikutusRuntimeData
+from custom_components.kulutusvaikutus.prices import SAHKOTIN_URL
 from tests.conftest import MOCK_OPTIONS
 
 SENSOR_KEYS = [
@@ -25,7 +26,8 @@ def object_id(entity_id: str | None) -> str:
     return entity_id.split(".")[1]
 
 
-async def test_setup_and_unload(hass, mock_entry) -> None:
+async def test_setup_and_unload(hass, mock_entry, aioclient_mock) -> None:
+    aioclient_mock.get(SAHKOTIN_URL, json={"prices": []})
     mock_entry.add_to_hass(hass)
 
     assert await hass.config_entries.async_setup(mock_entry.entry_id)
@@ -68,7 +70,10 @@ async def test_setup_and_unload(hass, mock_entry) -> None:
     assert hass.states.get(cheap_id).state == "unavailable"
 
 
-async def test_options_change_reloads_with_new_interval(hass, mock_entry) -> None:
+async def test_options_change_reloads_with_new_interval(
+    hass, mock_entry, aioclient_mock
+) -> None:
+    aioclient_mock.get(SAHKOTIN_URL, json={"prices": []})
     mock_entry.add_to_hass(hass)
     assert await hass.config_entries.async_setup(mock_entry.entry_id)
     await hass.async_block_till_done()

@@ -31,7 +31,8 @@
       "entity_not_found": "Entiteettiä ei löytynyt",
       "entity_not_numeric": "Entiteetin tila ei ole numero",
       "spot_entity_required": "Valitse pörssihintasensori, kun lähde on sensori",
-      "tracking_not_additional": "Vertailujakson on oltava kulukausi tai jokin lisäjaksosta"
+      "tracking_not_additional": "Vertailujakson on oltava kulukausi tai jokin lisäjaksosta",
+      "interval_too_long": "Päivitysvälin saa olla enintään yhtä pitkä kuin hintaväli (15 minuuttia 15 minuutin hinnoille)"
     }
   },
   "selector": {

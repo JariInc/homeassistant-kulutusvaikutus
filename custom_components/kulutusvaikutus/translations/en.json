@@ -31,7 +31,8 @@
       "entity_not_found": "Entity not found",
       "entity_not_numeric": "The entity state is not a number",
       "spot_entity_required": "Choose a spot price sensor for the sensor source",
-      "tracking_not_additional": "The tracking period must be the current month or one of the additional periods"
+      "tracking_not_additional": "The tracking period must be the current month or one of the additional periods",
+      "interval_too_long": "The update interval must not be longer than the price interval (15 minutes for 15-minute prices)"
     }
   },
   "selector": {

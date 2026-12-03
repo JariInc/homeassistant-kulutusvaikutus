@@ -96,12 +96,14 @@ Attributes: period start/end, resolution, price source, last-fetch time. State s
 2. **Spot price** resolved:
    - If source = user sensor: read `sensor.*` state (numeric €/kWh) + entity attributes for day-ahead rows if present.
    - If source = sahkotin.fi: serve from cache; refill missing ranges (see §6).
-3. **Consumption** resolved (energy sensor primary, power sensor fallback — see §11.2):
-   - Energy sensor (cumulative kWh, `device_class: energy`): delta = `state_now − state_at_interval_start`.
-   - Power sensor (W/kW, `device_class: power`): integrate `power × dt`.
-   - Auto-detect by `device_class`/`unit_of_measurement`; user can override in options.
-4. Append one row `{timestamp, price_€/kWh, kWh}` to in-memory history; feed `calculation.py` incremental aggregators (running sums per period, no full re-scan).
+3. **Consumption** of the interval that just ended (energy sensor primary, power sensor fallback — see §11.2):
+   - Energy sensor (cumulative kWh, `device_class: energy`): delta = `reading at the interval boundary − reading at the previous boundary`; a reading below the previous one means the meter reset and counts from zero.
+   - Power sensor (W/kW, `device_class: power`): each reading applies from its own poll until the next one, closed at the interval boundary with the last known power.
+   - Auto-detect by `device_class`/`unit_of_measurement` (entity registry, then state attributes), re-detected on every interval start while the kind is unknown. A sensor of neither kind, or an interval without a usable reading, is skipped with one warning, never a crash.
+4. The first poll of a new interval only opens it (records the reading, starts the power sum). Every later poll finalizes each interval that has ended since the previous poll: price (sahkotin.fi cache, or the user sensor's latest sample taken inside that interval) and kWh become one `PriceRow {interval_start, price_€/kWh, kWh}` that is folded into the `calculation.py` aggregators (running sums per period, no full re-scan). Zero consumption still yields a row, because every interval belongs to the simple average.
 5. Coordinator writes results; all sensors update via `CoordinatorEntity`.
+
+No backfill: the billing month counts from the first poll after setup or restart (§11.10).
 
 History retention: keep at least 60 days of rows in memory; persist aggregated sums (not every row) to `Store` (see §6). On restart, rehydrate sums and resume — avoids recomputing from the recorder on every boot.
 
@@ -113,7 +115,7 @@ History retention: keep at least 60 days of rows in memory; persist aggregated s
 - **Operational quirks:** `Cache-Control: max-age=900` (polling faster than 15 min returns the same bytes — fetch only missing ranges instead); `Content-Type: text/plain` (parse the body as JSON regardless); malformed `start` → HTTP 500 (treat every non-200 as a failed fetch → backoff); a query without `end` redirects (302) to a normalised URL.
 - **Terms:** non-commercial use; "normal queries allowed, pointless loading not" — at most one range fetch per poll.
 - **Resolution:** hourly or 15-minute, chosen in config; interval boundaries aligned to `Europe/Helsinki`.
-- **Tomorrow's prices:** Nord Pool publishes day-ahead around 14:00 EET (on 2026-12-03 only tomorrow's first hour existed at 12:50). Fetch after **15:00 EET** daily, plus whenever a range is missing; the API returns only what exists, so an early fetch is harmless.
+- **Tomorrow's prices:** Nord Pool publishes day-ahead around 14:00 EET (on 2026-12-03 only tomorrow's first hour existed at 12:50). The coordinator prefetches the missing range up to the end of tomorrow on every poll and once a day at **15:00 Helsinki time** (a `async_track_point_in_utc_time` timer armed for the next local 15:00, re-armed daily — DST-correct, unlike a fixed UTC hour). The API returns only what exists, so an early fetch is harmless.
 - **Cache (HA-native options):**
 
   | Option | How | Verdict |
@@ -125,7 +127,8 @@ History retention: keep at least 60 days of rows in memory; persist aggregated s
   | SQLite file | Custom DB | Overkill; `Store` suffices at this volume. Reject |
 
 - **Backoff:** on fetch failure, retry with exponential backoff capped at **15 min** (e.g. 30 s → 1 min → 2 min → … → 15 min cap). While backing off, keep serving stale cached prices and mark sensors `unknown` only when cache has no row for "now".
-- **Efficiency:** incremental fetch (only missing ranges), `aiohttp` session from HA helper, no busy-loop; coordinator interval is user-set so Pi CPU stays idle between polls.
+- **Efficiency:** incremental fetch (only missing ranges), `aiohttp` session from HA helper, no busy-loop; coordinator interval is user-set so Pi CPU stays idle between polls. Prices are kept for 60 days in the `Store`; the aggregated sums are persisted and rehydrated in Phase 4.
+- **User sensor as source:** the integration reads the sensor's numeric state every poll and applies no VAT or unit conversion — the sensor's values are used as €/kWh as they are.
 
 ## 7. Configuration (config flow)
 
@@ -156,7 +159,8 @@ Validation happens in the flow (entity exists, sensor is numeric, tracking perio
 
 - Fetch failures → exponential backoff, stale cache served, `UpdateFailed` raised only when no data at all.
 - Sensor unavailable (unknown station) → coordinator marks entities unavailable, logs once per failure (not per poll).
-- Invalid sensor state (`unknown`/`unavailable`/non-numeric) → skipped row, not a crash.
+- Invalid sensor state (`unknown`/`unavailable`/non-numeric) → skipped row, not a crash (one warning per cause, not per poll).
+- The update interval may not exceed the price interval (15-minute prices need a poll every 15 minutes or less); the config flow rejects the combination.
 - Month rollover at 00:00 Helsinki time: archives previous month's sums, resets aggregators.
 - DST: interval boundaries start from HA's local midnight (`Europe/Helsinki` via `zoneinfo`), not UTC arithmetic. Keep row timestamps themselves as **UTC-aware instants**: Python compares the two instants of the fall-back hour as equal when they carry a Helsinki tzinfo, so local-aware datetimes must never be dict keys or equality operands.
 
@@ -177,3 +181,5 @@ Validation happens in the flow (entity exists, sensor is numeric, tracking perio
 6. **Python/HA floor: HA 2026.12 → Python ≥ 3.14.2.** Drives syntax, `ty` rules, `hassfest` version.
 7. **VAT basis: user-selectable, default VAT-inclusive (25.5 %, the `vat` flag)** so the sensors match the bill by default. Confirmed 2026-12-03.
 8. **Cheap ratio is relative, like the boolean:** `(weighted_avg − price) / abs(weighted_avg)` for any sign of the average, so the two cheap-electricity sensors never contradict each other (the earlier `weighted_avg ≤ 0` rule called any negative price fully cheap even when it sat above a negative average). Confirmed 2026-12-03.
+9. **Poll interval ≤ price interval:** a slower poll would lose 15-minute intervals, so the config flow rejects it. Confirmed 2026-12-03.
+10. **No backfill:** the billing month counts from the first poll after setup or restart; nothing is read from the recorder or statistics. Confirmed 2026-12-03.

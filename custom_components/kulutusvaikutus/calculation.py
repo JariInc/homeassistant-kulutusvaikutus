@@ -6,10 +6,10 @@ Raspberry Pi never re-scans history on a poll.
 """
 
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import UTC, datetime
 from zoneinfo import ZoneInfo
 
-from .const import TIME_ZONE
+from .const import TIME_ZONE, Resolution
 
 _HELSINKI = ZoneInfo(TIME_ZONE)
 
@@ -28,6 +28,13 @@ class PriceRow:
 def month_key(timestamp: datetime) -> str:
     """Billing period of a row as "YYYY-MM": the calendar month in Europe/Helsinki."""
     return timestamp.astimezone(_HELSINKI).strftime("%Y-%m")
+
+
+def interval_start(now: datetime, resolution: Resolution) -> datetime:
+    """Start of the hourly or 15-minute interval containing `now`, as a UTC instant."""
+    local = now.astimezone(_HELSINKI).replace(second=0, microsecond=0)
+    minutes = 0 if resolution is Resolution.HOURLY else local.minute - local.minute % 15
+    return local.replace(minute=minutes).astimezone(UTC)
 
 
 @dataclass(slots=True)
