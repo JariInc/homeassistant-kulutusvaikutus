@@ -1,0 +1,9 @@
+# Groups for GitHub's auto-generated release notes; labels are optional and fall back to "Other".
+changelog:
+  categories:
+    - title: Features
+      labels: ["feature"]
+    - title: Fixes
+      labels: ["fix"]
+    - title: Documentation
+      labels: ["docs"]

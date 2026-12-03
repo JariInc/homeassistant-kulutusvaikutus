@@ -2,6 +2,8 @@
 name = "homeassistant-kulutusvaikutus"
 version = "0.1.0"
 description = "Home Assistant custom integration: Finnish electricity-contract kulutusvaikutus as sensors"
+license = "MIT"
+license-files = ["LICENSE"]
 # Home Assistant 2026.12 minimum
 requires-python = ">=3.14.2"
 dependencies = []

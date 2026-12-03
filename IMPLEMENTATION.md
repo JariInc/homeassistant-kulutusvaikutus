@@ -64,6 +64,8 @@ Exit: cold-start test restores correct averages; manual HA soak test on Pi for 2
 
 ## Phase 5 — Release pipeline (1 day)
 
+**Status: done 2026-12-03.** The default-store submission (hacs/integration entry) is skipped by maintainer decision; the integration installs through HACS custom repositories. The repository carries an MIT LICENSE. The first release is tagged `v0.1.0`.
+
 - `.github/workflows/release.yml`: on `v*` tag or `release: published` — re-run CI gate, zip `custom_components/kulutusvaikutus`, attach as release asset, stamp version from `manifest.json`.
 - HACS repo listing (`hacs/integration` entry), GitHub release notes template. Default-store listing also needs an OSI-approved `LICENSE` file (none in the repo yet).
 - Tags: `v0.1.0` (first HACS version), then semver.
