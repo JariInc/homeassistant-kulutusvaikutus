@@ -67,7 +67,7 @@
     },
     "update_interval": {
       "options": {
-        "1": "1 minutes",
+        "1": "1 minute",
         "5": "5 minutes",
         "15": "15 minutes",
         "30": "30 minutes",

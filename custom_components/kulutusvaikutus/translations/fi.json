@@ -3,36 +3,36 @@
     "step": {
       "user": {
         "title": "Kulutusvaikutus",
-        "description": "Valitse, mistä pörssihinta ja kulutus haetaan ja mitkä jaksot näytetään.",
+        "description": "Valitse, mistä pörssihinta ja kulutus haetaan sekä mitkä jaksot näytetään.",
         "data": {
           "spot_source": "Pörssihinnan lähde",
-          "spot_entity_id": "Pörssihintasensori (vain jos lähde on sensori, €/kWh)",
-          "consumption_entity_id": "Kulutussensori (kWh tai kW)",
+          "spot_entity_id": "Pörssihintasensori (vain kun lähteenä on sensori, €/kWh)",
+          "consumption_entity_id": "Kulutussensori (kWh tai W/kW)",
           "resolution": "Hinnan tarkkuus",
           "vat": "Hinnat sisältävät ALV:n",
           "additional_periods": "Lisäjaksot",
-          "tracking_period": "Halpan sähkön vertailujakso",
+          "tracking_period": "Halvan sähkön vertailujakso",
           "update_interval": "Päivitysväli (minuuttia)"
         }
       },
       "init": {
         "title": "Kulutusvaikutuksen asetukset",
-        "description": "Tarkkuus, ALV-kanta, jaksot ja päivitysväli.",
+        "description": "Hinnan tarkkuus, ALV-valinta, jaksot ja päivitysväli.",
         "data": {
           "resolution": "Hinnan tarkkuus",
           "vat": "Hinnat sisältävät ALV:n",
           "additional_periods": "Lisäjaksot",
-          "tracking_period": "Halpan sähkön vertailujakso",
+          "tracking_period": "Halvan sähkön vertailujakso",
           "update_interval": "Päivitysväli (minuuttia)"
         }
       }
     },
     "error": {
       "entity_not_found": "Entiteettiä ei löytynyt",
-      "entity_not_numeric": "Entiteetin tila ei ole numero",
-      "spot_entity_required": "Valitse pörssihintasensori, kun lähde on sensori",
-      "tracking_not_additional": "Vertailujakson on oltava kulukausi tai jokin lisäjaksosta",
-      "interval_too_long": "Päivitysvälin saa olla enintään yhtä pitkä kuin hintaväli (15 minuuttia 15 minuutin hinnoille)"
+      "entity_not_numeric": "Entiteetin tila ei ole numeerinen",
+      "spot_entity_required": "Valitse pörssihintasensori, kun lähteenä on sensori",
+      "tracking_not_additional": "Vertailujakson on oltava kuluva kuukausi tai jokin valituista lisäjaksoista",
+      "interval_too_long": "Päivitysväli saa olla enintään hintajakson pituinen (varttihinnoilla enintään 15 minuuttia)"
     }
   },
   "selector": {
@@ -45,7 +45,7 @@
     "resolution": {
       "options": {
         "hourly": "Tuntihinta",
-        "15min": "15 minuutin hinta"
+        "15min": "Varttihinta (15 min)"
       }
     },
     "additional_periods": {
@@ -58,7 +58,7 @@
     },
     "tracking_period": {
       "options": {
-        "current_month": "Kulukausi",
+        "current_month": "Kuluva kuukausi",
         "7d": "Viimeiset 7 päivää",
         "14d": "Viimeiset 14 päivää",
         "30d": "Viimeiset 30 päivää",
@@ -67,7 +67,7 @@
     },
     "update_interval": {
       "options": {
-        "1": "1 minuuttia",
+        "1": "1 minuutti",
         "5": "5 minuuttia",
         "15": "15 minuuttia",
         "30": "30 minuuttia",
@@ -78,7 +78,7 @@
   "entity": {
     "sensor": {
       "consumption_effect_current_month": {
-        "name": "Kulutusvaikutus (kulukausi)"
+        "name": "Kulutusvaikutus (kuluva kuukausi)"
       },
       "consumption_effect_7d": {
         "name": "Kulutusvaikutus (viimeiset 7 päivää)"
@@ -93,7 +93,7 @@
         "name": "Kulutusvaikutus (viimeiset 60 päivää)"
       },
       "weighted_average_price_current_month": {
-        "name": "Painotettu keskihinta (kulukausi)"
+        "name": "Painotettu keskihinta (kuluva kuukausi)"
       },
       "weighted_average_price_7d": {
         "name": "Painotettu keskihinta (viimeiset 7 päivää)"
@@ -108,7 +108,7 @@
         "name": "Painotettu keskihinta (viimeiset 60 päivää)"
       },
       "cheap_electricity_ratio": {
-        "name": "Sähön halpuus (0–1)"
+        "name": "Sähkön halpuus (0–1)"
       }
     },
     "binary_sensor": {
