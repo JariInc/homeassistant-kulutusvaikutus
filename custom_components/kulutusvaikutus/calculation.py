@@ -5,8 +5,9 @@ average spot price`` (EUR/kWh). Rows are folded into running sums in O(1) each, 
 Raspberry Pi never re-scans history on a poll.
 """
 
+from collections.abc import Iterable
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from zoneinfo import ZoneInfo
 
 from .const import TIME_ZONE, Resolution
@@ -23,6 +24,11 @@ class PriceRow:
     timestamp: datetime
     price: float
     kwh: float
+
+
+def day_key(timestamp: datetime) -> date:
+    """The Helsinki calendar day of a row: the unit the daily sums and the day-aligned windows use."""
+    return timestamp.astimezone(_HELSINKI).date()
 
 
 def month_key(timestamp: datetime) -> str:
@@ -53,12 +59,16 @@ class PeriodAggregator:
         self.sum_kwh += row.kwh
         self.count += 1
 
-    def remove(self, row: PriceRow) -> None:
-        """Undo add() for a row that fell out of a rolling window."""
-        self.sum_price -= row.price
-        self.sum_price_kwh -= row.price * row.kwh
-        self.sum_kwh -= row.kwh
-        self.count -= 1
+    @classmethod
+    def sum_of(cls, parts: Iterable[PeriodAggregator]) -> PeriodAggregator:
+        """One aggregator holding the totals of several others, e.g. the days of a period."""
+        parts = list(parts)
+        return cls(
+            sum_price=sum(part.sum_price for part in parts),
+            sum_price_kwh=sum(part.sum_price_kwh for part in parts),
+            sum_kwh=sum(part.sum_kwh for part in parts),
+            count=sum(part.count for part in parts),
+        )
 
     def simple_average(self) -> float | None:
         """Mean of the interval prices; None for an empty period."""

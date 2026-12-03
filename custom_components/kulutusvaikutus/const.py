@@ -9,6 +9,8 @@ TIME_ZONE = "Europe/Helsinki"
 
 # Billing periods: the current calendar month always, plus rolling windows the user adds.
 PERIOD_CURRENT_MONTH = "current_month"
+# The month before the current one, kept as an archive (ARCHITECTURE.md §9).
+PERIOD_PREVIOUS_MONTH = "previous_month"
 PERIOD_DAYS = {"7d": 7, "14d": 14, "30d": 30, "60d": 60}
 ALL_PERIOD_IDS = (PERIOD_CURRENT_MONTH, *PERIOD_DAYS)
 DEFAULT_ADDITIONAL_PERIODS = ["30d"]

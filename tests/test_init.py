@@ -12,6 +12,7 @@ from custom_components.kulutusvaikutus.const import (
 from custom_components.kulutusvaikutus.coordinator import KulutusvaikutusRuntimeData
 from custom_components.kulutusvaikutus.prices import SAHKOTIN_URL
 from tests.conftest import MOCK_OPTIONS
+from tests.test_coordinator import set_meter
 
 SENSOR_KEYS = [
     f"{value}_{period}"
@@ -28,6 +29,7 @@ def object_id(entity_id: str | None) -> str:
 
 async def test_setup_and_unload(hass, mock_entry, aioclient_mock) -> None:
     aioclient_mock.get(SAHKOTIN_URL, json={"prices": []})
+    set_meter(hass, "energy")
     mock_entry.add_to_hass(hass)
 
     assert await hass.config_entries.async_setup(mock_entry.entry_id)
@@ -74,6 +76,7 @@ async def test_options_change_reloads_with_new_interval(
     hass, mock_entry, aioclient_mock
 ) -> None:
     aioclient_mock.get(SAHKOTIN_URL, json={"prices": []})
+    set_meter(hass, "energy")
     mock_entry.add_to_hass(hass)
     assert await hass.config_entries.async_setup(mock_entry.entry_id)
     await hass.async_block_till_done()
@@ -87,3 +90,30 @@ async def test_options_change_reloads_with_new_interval(
     after = mock_entry.runtime_data.coordinator
     assert after is not before
     assert after.update_interval == timedelta(minutes=30)
+
+
+async def test_setup_waits_for_a_usable_consumption_sensor(
+    hass, mock_entry, aioclient_mock
+) -> None:
+    """Neither a missing sensor nor one of another kind is accepted; each attempt reports not ready."""
+    aioclient_mock.get(SAHKOTIN_URL, json={"prices": []})
+    mock_entry.add_to_hass(hass)
+
+    assert not await hass.config_entries.async_setup(mock_entry.entry_id)
+    assert mock_entry.state is ConfigEntryState.SETUP_RETRY
+    assert (
+        mock_entry.reason
+        == "Waiting for sensor.meter to be an energy (kWh) or power (W, kW) sensor"
+    )
+
+    await hass.config_entries.async_remove(mock_entry.entry_id)
+    set_meter(hass, "other")
+    mock_entry.add_to_hass(hass)
+    assert not await hass.config_entries.async_setup(mock_entry.entry_id)
+    assert mock_entry.state is ConfigEntryState.SETUP_RETRY
+
+    await hass.config_entries.async_remove(mock_entry.entry_id)
+    set_meter(hass, "energy")
+    mock_entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(mock_entry.entry_id)
+    assert mock_entry.state is ConfigEntryState.LOADED

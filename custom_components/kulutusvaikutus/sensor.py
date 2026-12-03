@@ -14,7 +14,8 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.typing import StateType
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
-from .const import DOMAIN
+from .calculation import month_key
+from .const import DOMAIN, PERIOD_CURRENT_MONTH
 from .coordinator import (
     KulutusvaikutusConfigEntry,
     KulutusvaikutusCoordinator,
@@ -27,6 +28,20 @@ _UNIT = "€/kWh"
 
 def _device_info(entry: KulutusvaikutusConfigEntry) -> DeviceInfo:
     return DeviceInfo(identifiers={(DOMAIN, entry.entry_id)}, name="Kulutusvaikutus")
+
+
+def previous_month_attributes(previous: PeriodResult | None) -> dict[str, Any]:
+    """The archived figures of the month before the current one, ready to compare with the bill."""
+    if previous is None:
+        return {"previous_month": None}
+    return {
+        "previous_month": month_key(previous.start)
+        if previous.start is not None
+        else None,
+        "previous_month_effect": previous.effect,
+        "previous_month_weighted_average_price": previous.weighted_average,
+        "previous_month_kwh": previous.kwh,
+    }
 
 
 def _common_attributes(data: KulutusvaikutusData) -> dict[str, Any]:
@@ -104,13 +119,20 @@ class KulutusvaikutusPeriodSensor(
     def extra_state_attributes(self) -> dict[str, Any]:
         """Period bounds, consumption and the source settings."""
         result = self.coordinator.data.periods[self._period]
-        return {
-            "period_start": result.start.isoformat() if result.start else None,
-            "period_end": result.end.isoformat() if result.end else None,
+        attributes = {
+            "period_start": result.start.isoformat()
+            if result.start is not None
+            else None,
+            "period_end": result.end.isoformat() if result.end is not None else None,
             "period_kwh": result.kwh,
             "intervals": result.intervals,
             **_common_attributes(self.coordinator.data),
         }
+        if self._period == PERIOD_CURRENT_MONTH:
+            attributes.update(
+                previous_month_attributes(self.coordinator.data.previous_month)
+            )
+        return attributes
 
 
 class KulutusvaikutusCheapRatioSensor(

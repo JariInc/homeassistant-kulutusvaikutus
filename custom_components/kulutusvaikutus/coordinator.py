@@ -1,14 +1,15 @@
-"""Coordinator: fold each finished interval into the running period sums.
+"""Coordinator.
 
-Every poll samples the interval that just ended and publishes one result set
-for all entities.
+Fold each finished interval into Helsinki-day sums, keep the billing periods as sums
+of those days, persist them so a restart resumes where it left off, and publish one
+result set for all entities.
 """
 
-from collections import deque
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 import logging
+from typing import TypedDict
 from zoneinfo import ZoneInfo
 
 from homeassistant.components.sensor import SensorDeviceClass
@@ -16,10 +17,11 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.event import async_track_point_in_utc_time
+from homeassistant.helpers.storage import Store
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 from homeassistant.util import dt as dt_util
 
-from .calculation import PeriodAggregator, PriceRow, interval_start, month_key
+from .calculation import PeriodAggregator, PriceRow, day_key, interval_start
 from .const import (
     CONF_ADDITIONAL_PERIODS,
     CONF_CONSUMPTION_ENTITY_ID,
@@ -29,8 +31,10 @@ from .const import (
     CONF_TRACKING_PERIOD,
     CONF_UPDATE_INTERVAL,
     CONF_VAT,
+    DOMAIN,
     PERIOD_CURRENT_MONTH,
     PERIOD_DAYS,
+    PERIOD_PREVIOUS_MONTH,
     SPOT_SOURCE_SAHKOTIN,
     SPOT_SOURCE_SENSOR,
     TIME_ZONE,
@@ -41,6 +45,7 @@ from .prices import PriceSource, create_price_source, numeric_state
 _LOGGER = logging.getLogger(__name__)
 # sahkotin.fi publishes tomorrow's prices around 14:00 Helsinki time.
 _TOMORROW_FETCH_HOUR = 15
+_SUMS_STORE_VERSION = 1
 
 
 @dataclass(frozen=True, slots=True)
@@ -62,6 +67,7 @@ class KulutusvaikutusData:
     """Result set published to the entities on every poll."""
 
     periods: dict[str, PeriodResult]
+    previous_month: PeriodResult | None
     current_price: float | None
     tracking_period: str
     cheap_ratio: float | None
@@ -83,15 +89,26 @@ KulutusvaikutusConfigEntry = ConfigEntry[KulutusvaikutusRuntimeData]
 
 
 @dataclass(slots=True)
-class _Window:
-    """A rolling N-day window over the shared row history.
+class DaySums:
+    """One Helsinki calendar day: running sums and the start of its latest interval."""
 
-    `evicted` counts how many of the oldest history rows this window no longer includes.
-    """
-
-    days: int
-    evicted: int = 0
     aggregator: PeriodAggregator = field(default_factory=PeriodAggregator)
+    last: datetime | None = None
+
+
+class _StoredDay(TypedDict):
+    """One persisted day: ISO date, sums, interval count and the latest interval start."""
+
+    day: str
+    sum_price: float
+    sum_price_kwh: float
+    sum_kwh: float
+    count: int
+    last: str | None
+
+
+class _StoredSums(TypedDict):
+    days: list[_StoredDay]
 
 
 class ConsumptionTracker:
@@ -113,9 +130,14 @@ class ConsumptionTracker:
         self._ever_sampled = False
         self._last_power = 0.0
 
+    @property
+    def kind(self) -> str | None:
+        """'energy', 'power' or None while the sensor is not an energy or power sensor."""
+        return self._kind
+
     def begin(self, now: datetime) -> None:
         """Start a new interval at this poll."""
-        if self._kind is None:
+        if self._kind is None:  # the sensor may have been unavailable at setup
             self._kind, self._scale = _detect_sensor(self._hass, self._entity_id)
         if self._kind == "energy":
             self._start_reading = self._reading()
@@ -163,7 +185,6 @@ class ConsumptionTracker:
             return (
                 self._power_kwh
             )  # what was measured before an unknown reading still counts
-            return self._power_kwh
         return None
 
     def _reading(self) -> float | None:
@@ -190,23 +211,15 @@ def _detect_sensor(hass: HomeAssistant, entity_id: str) -> tuple[str | None, flo
 
 
 class KulutusvaikutusCoordinator(DataUpdateCoordinator[KulutusvaikutusData]):
-    """Samples finished intervals and keeps every period's running sums."""
+    """Samples finished intervals and keeps every period's sums."""
 
     def __init__(self, hass: HomeAssistant, entry: KulutusvaikutusConfigEntry) -> None:
-        """Set up the periods and the poll interval from the entry."""
+        """Set up the periods, the stores and the poll interval from the entry."""
         self.entry = entry
         self.period_ids: list[str] = [
             PERIOD_CURRENT_MONTH,
             *entry.options[CONF_ADDITIONAL_PERIODS],
         ]
-        self._windows = {
-            period: _Window(PERIOD_DAYS[period]) for period in self.period_ids[1:]
-        }
-        self._history: deque[PriceRow] = deque()
-        self._month_key = ""
-        self._month_start: datetime | None = None
-        self._month = PeriodAggregator()
-        self._latest: PriceRow | None = None
         self._resolution = Resolution(entry.options[CONF_RESOLUTION])
         self._interval = (
             timedelta(hours=1)
@@ -220,6 +233,11 @@ class KulutusvaikutusCoordinator(DataUpdateCoordinator[KulutusvaikutusData]):
         self._pending: datetime | None = None
         self._unsub_timer: Callable[[], None] | None = None
         self._warned: set[str] = set()
+        self._days: dict[date, DaySums] = {}
+        self._loaded = False
+        self._store: Store[_StoredSums] = Store(
+            hass, _SUMS_STORE_VERSION, f"{DOMAIN}_{entry.entry_id}_days"
+        )
         super().__init__(
             hass,
             _LOGGER,
@@ -227,6 +245,25 @@ class KulutusvaikutusCoordinator(DataUpdateCoordinator[KulutusvaikutusData]):
             name=entry.title,
             update_interval=timedelta(minutes=int(entry.options[CONF_UPDATE_INTERVAL])),
         )
+
+    async def async_load(self) -> None:
+        """Rehydrate the daily sums saved before the last restart."""
+        if self._loaded:
+            return
+        self._loaded = True
+        state = await self._store.async_load()
+        for stored in (state or {}).get("days", []):
+            self._days[date.fromisoformat(stored["day"])] = DaySums(
+                PeriodAggregator(
+                    stored["sum_price"],
+                    stored["sum_price_kwh"],
+                    stored["sum_kwh"],
+                    stored["count"],
+                ),
+                dt_util.parse_datetime(stored["last"])
+                if stored["last"] is not None
+                else None,
+            )
 
     async def async_start(self) -> None:
         """Fetch the prices that are missing now and again every day at 15:00 Helsinki time."""
@@ -237,6 +274,10 @@ class KulutusvaikutusCoordinator(DataUpdateCoordinator[KulutusvaikutusData]):
         """Cancel the daily fetch timer."""
         if self._unsub_timer is not None:
             self._unsub_timer()
+
+    async def async_flush(self) -> None:
+        """Write the daily sums now; called on unload so a pending delayed save is not lost."""
+        await self._store.async_save(self._state())
 
     def _async_schedule_tomorrow_fetch(self) -> datetime:
         """Arm the next 15:00 Helsinki fetch; returns that moment."""
@@ -266,7 +307,8 @@ class KulutusvaikutusCoordinator(DataUpdateCoordinator[KulutusvaikutusData]):
             self._pending = current
             self._consumption.begin(now)
         self._consumption.sample(now)
-        return self._results()
+        price_now = await self._source.async_price(current)
+        return self._results(now, price_now)
 
     async def _async_finish(
         self, first: datetime, end: datetime, now: datetime
@@ -291,93 +333,104 @@ class KulutusvaikutusCoordinator(DataUpdateCoordinator[KulutusvaikutusData]):
             interval += self._interval
             self._consumption.begin(now)
 
-    def _warn_once(self, key: str, message: str, *args: object) -> None:
-        if key not in self._warned:
-            self._warned.add(key)
-            _LOGGER.warning(message, *args)
-
     def _fold(self, row: PriceRow) -> None:
-        self._history.append(row)
-        if (key := month_key(row.timestamp)) != self._month_key:
-            self._month_key = key
-            self._month_start = row.timestamp
-            self._month = PeriodAggregator()
-        self._month.add(row)
-        for window in self._windows.values():
-            window.aggregator.add(row)
-            cutoff = row.timestamp - timedelta(days=window.days)
-            while (
-                window.evicted < len(self._history)
-                and self._history[window.evicted].timestamp <= cutoff
-            ):
-                window.aggregator.remove(self._history[window.evicted])
-                window.evicted += 1
-        self._latest = row
-        self._trim()
+        day = day_key(row.timestamp)
+        sums = self._days.setdefault(day, DaySums())
+        sums.aggregator.add(row)
+        sums.last = row.timestamp
+        self._retire(day)
+        self._store.async_delay_save(self._state)
 
-    def _trim(self) -> None:
-        """Forget history rows no window includes any more."""
-        if not self._windows:
-            return
-        drop = min(window.evicted for window in self._windows.values())
-        for _ in range(drop):
-            self._history.popleft()
-        for window in self._windows.values():
-            window.evicted -= drop
+    def _retire(self, today: date) -> None:
+        """Forget days that neither the longest window nor the previous-month archive needs."""
+        longest = max(
+            (PERIOD_DAYS[period] for period in self.period_ids[1:]), default=0
+        )
+        window_start = today - timedelta(days=longest - 1) if longest else today
+        previous_month_first = (today.replace(day=1) - timedelta(days=1)).replace(day=1)
+        keep_from = min(window_start, previous_month_first)
+        self._days = {day: sums for day, sums in self._days.items() if day >= keep_from}
 
-    def _results(self) -> KulutusvaikutusData:
-        options = self.entry.options
-        data = self.entry.data
-        latest = self._latest.timestamp if self._latest else None
-        periods = {
-            PERIOD_CURRENT_MONTH: self._result(
-                PERIOD_CURRENT_MONTH, self._month, self._month_start, latest
-            )
+    def _state(self) -> _StoredSums:
+        return {
+            "days": [
+                {
+                    "day": day.isoformat(),
+                    "sum_price": sums.aggregator.sum_price,
+                    "sum_price_kwh": sums.aggregator.sum_price_kwh,
+                    "sum_kwh": sums.aggregator.sum_kwh,
+                    "count": sums.aggregator.count,
+                    "last": sums.last.isoformat() if sums.last is not None else None,
+                }
+                for day, sums in sorted(self._days.items())
+            ]
         }
-        for period, window in self._windows.items():
-            first = (
-                self._history[window.evicted].timestamp
-                if window.evicted < len(self._history)
-                else None
-            )
-            periods[period] = self._result(period, window.aggregator, first, latest)
-        tracking = self._aggregator(options[CONF_TRACKING_PERIOD])
-        price = self._latest.price if self._latest else None
+
+    def _results(self, now: datetime, price_now: float | None) -> KulutusvaikutusData:
+        options = self.entry.options
+        today = day_key(now)
+        tracking = self._aggregator(options[CONF_TRACKING_PERIOD], today)
         return KulutusvaikutusData(
-            periods=periods,
-            current_price=price,
+            periods={
+                period: self._result(period, self._days_of(period, today))
+                for period in self.period_ids
+            },
+            previous_month=self._previous_month(
+                today.replace(day=1) - timedelta(days=1)
+            ),
+            current_price=price_now,
             tracking_period=options[CONF_TRACKING_PERIOD],
-            cheap_ratio=tracking.cheap_ratio(price) if price is not None else None,
-            cheap=tracking.cheap_bool(price) if price is not None else None,
-            resolution=Resolution(options[CONF_RESOLUTION]),
+            cheap_ratio=tracking.cheap_ratio(price_now)
+            if price_now is not None
+            else None,
+            cheap=tracking.cheap_bool(price_now) if price_now is not None else None,
+            resolution=self._resolution,
             vat=options[CONF_VAT],
             price_source=(
-                data[CONF_SPOT_ENTITY_ID]
-                if data[CONF_SPOT_SOURCE] == SPOT_SOURCE_SENSOR
+                self.entry.data[CONF_SPOT_ENTITY_ID]
+                if self.entry.data[CONF_SPOT_SOURCE] == SPOT_SOURCE_SENSOR
                 else SPOT_SOURCE_SAHKOTIN
             ),
             updated=dt_util.now(),
         )
 
-    def _aggregator(self, period: str) -> PeriodAggregator:
+    def _days_of(self, period: str, today: date) -> list[date]:
+        """The days a period covers right now: the calendar month, or today plus the N-1 days before it."""
         if period == PERIOD_CURRENT_MONTH:
-            return self._month
-        return self._windows[period].aggregator
+            month = today.strftime("%Y-%m")
+            return sorted(day for day in self._days if day.strftime("%Y-%m") == month)
+        start = today - timedelta(days=PERIOD_DAYS[period] - 1)
+        return sorted(day for day in self._days if day >= start)
 
-    @staticmethod
-    def _result(
-        period: str,
-        aggregator: PeriodAggregator,
-        start: datetime | None,
-        end: datetime | None,
-    ) -> PeriodResult:
+    def _aggregator(self, period: str, today: date) -> PeriodAggregator:
+        return PeriodAggregator.sum_of(
+            self._days[day].aggregator for day in self._days_of(period, today)
+        )
+
+    def _previous_month(self, any_day_of_it: date) -> PeriodResult | None:
+        """The month before the current one, kept while its days are retained: the archive."""
+        month = any_day_of_it.strftime("%Y-%m")
+        days = sorted(day for day in self._days if day.strftime("%Y-%m") == month)
+        return self._result(PERIOD_PREVIOUS_MONTH, days) if days else None
+
+    def _result(self, period: str, days: list[date]) -> PeriodResult:
+        aggregator = PeriodAggregator.sum_of(self._days[day].aggregator for day in days)
+        moments = (self._days[day].last for day in days)
+        last = [moment for moment in moments if moment is not None]
         return PeriodResult(
             period=period,
-            start=start,
-            end=end,
+            start=datetime.combine(days[0], datetime.min.time(), ZoneInfo(TIME_ZONE))
+            if days
+            else None,
+            end=max(last) if last else None,
             kwh=aggregator.sum_kwh,
             intervals=aggregator.count,
             simple_average=aggregator.simple_average(),
             weighted_average=aggregator.weighted_average(),
             effect=aggregator.effect(),
         )
+
+    def _warn_once(self, key: str, message: str, *args: object) -> None:
+        if key not in self._warned:
+            self._warned.add(key)
+            _LOGGER.warning(message, *args)

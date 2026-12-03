@@ -4,7 +4,7 @@ Intervals are finalized from the price source and the consumption sensor, then f
 into the period bookkeeping.
 """
 
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from typing import cast
 from zoneinfo import ZoneInfo
 
@@ -26,6 +26,8 @@ from custom_components.kulutusvaikutus.const import (
 )
 from custom_components.kulutusvaikutus.coordinator import KulutusvaikutusCoordinator
 from tests.conftest import MOCK_OPTIONS
+
+HELSINKI = ZoneInfo("Europe/Helsinki")
 
 T0 = datetime(2026, 9, 1, 10, tzinfo=UTC)  # an hourly interval start
 HOUR = timedelta(hours=1)
@@ -101,8 +103,11 @@ async def test_first_poll_only_opens_the_current_interval(
     await poll(coordinator, monkeypatch, T0 + timedelta(minutes=1), 100)
 
     assert coordinator.data.periods[PERIOD_CURRENT_MONTH].intervals == 0
-    assert coordinator.data.current_price is None
+    assert (
+        coordinator.data.current_price == PRICE
+    )  # the current interval's price, before any row exists
     assert coordinator.data.price_source == "sahkotin"
+    assert coordinator.data.previous_month is None
 
 
 async def test_interval_is_finalized_at_the_next_boundary_with_the_meter_delta(
@@ -121,7 +126,9 @@ async def test_interval_is_finalized_at_the_next_boundary_with_the_meter_delta(
     assert month.intervals == 1
     assert month.kwh == pytest.approx(3.5)
     assert month.weighted_average == pytest.approx(PRICE)
-    assert month.start == T0
+    assert month.start == datetime(
+        2026, 9, 1, tzinfo=HELSINKI
+    )  # the day the first row fell in
     assert month.end == T0
     assert coordinator.data.current_price == PRICE
     assert coordinator.data.periods["7d"].intervals == 1
@@ -340,8 +347,8 @@ async def test_tracking_period_drives_the_cheap_sensors(
     days = 8
     last = days * 24
     prices = {
-        T0 + HOUR * i: 0.5 if i < 24 else (0.12 if i == last else 0.1)
-        for i in range(last + 1)
+        T0 + HOUR * i: 0.5 if i < 24 else (0.12 if i >= last else 0.1)
+        for i in range(last + 2)
     }
     coordinator = make_coordinator(
         hass,
@@ -365,12 +372,38 @@ async def test_tracking_period_drives_the_cheap_sensors(
     month_average = data.periods[PERIOD_CURRENT_MONTH].weighted_average
     week_average = data.periods["7d"].weighted_average
     assert month_average == pytest.approx((24 * 0.5 + 168 * 0.1 + 0.12) / 193)
-    assert week_average == pytest.approx((167 * 0.1 + 0.12) / 168)
+    # the 7-day window is today plus the six days before it (Sep 3 .. Sep 9): hours 35..192
+    assert week_average == pytest.approx((157 * 0.1 + 0.12) / 158)
     assert month_average is not None and week_average is not None
     assert week_average < 0.12 < month_average
     # the tracking period is the 7-day window, so the latest price is not cheap
     assert data.cheap is False
     assert data.cheap_ratio == 0.0
+
+
+async def test_previous_month_is_archived_after_a_rollover(
+    hass, mock_entry, monkeypatch
+) -> None:
+    coordinator = make_coordinator(hass, mock_entry, monkeypatch)
+    september_end = datetime(2026, 9, 30, 20, tzinfo=UTC)  # 23:00 Helsinki
+
+    await poll(coordinator, monkeypatch, september_end + timedelta(minutes=1), 0)
+    await poll(coordinator, monkeypatch, september_end + HOUR + timedelta(minutes=1), 1)
+    await poll(
+        coordinator, monkeypatch, september_end + 2 * HOUR + timedelta(minutes=1), 3
+    )
+
+    month = coordinator.data.periods[PERIOD_CURRENT_MONTH]
+    assert month.intervals == 1
+    assert month.kwh == 2.0
+    assert month.start == datetime(2026, 10, 1, tzinfo=HELSINKI)
+    previous = coordinator.data.previous_month
+    assert previous is not None
+    assert previous.period == "previous_month"
+    assert previous.intervals == 1
+    assert previous.kwh == 1.0
+    assert previous.weighted_average == pytest.approx(PRICE)
+    assert previous.start == datetime(2026, 9, 30, tzinfo=HELSINKI)
 
 
 async def test_settings_come_from_the_entry(hass, mock_entry, monkeypatch) -> None:
@@ -417,35 +450,68 @@ async def test_start_prefetches_and_schedules_a_daily_fetch(
     coordinator.async_stop()  # cancels the rescheduled timer
 
 
-async def test_current_month_only_never_trims_history(
+async def test_days_are_kept_for_the_longest_window_and_the_previous_month(
+    hass, mock_entry, monkeypatch
+) -> None:
+    """Days of the current and the previous month always stay; older ones only inside the longest window."""
+    coordinator = make_coordinator(
+        hass, mock_entry, monkeypatch, **{CONF_ADDITIONAL_PERIODS: ["14d"]}
+    )
+    for day in range(
+        100
+    ):  # one row per day, from September the 1st to December the 9th
+        await poll(
+            coordinator,
+            monkeypatch,
+            T0 + timedelta(days=day) + timedelta(minutes=1),
+            day,
+        )
+        await poll(
+            coordinator,
+            monkeypatch,
+            T0 + timedelta(days=day) + HOUR + timedelta(minutes=1),
+            day,
+        )
+    today = (T0 + timedelta(days=99)).date()  # 2026-12-09
+    kept = sorted(coordinator._days)
+    assert kept[0] == date(
+        2026, 11, 1
+    )  # previous month, although the 14-day window starts on the 26th
+    assert kept[-1] == today
+    assert coordinator.data.previous_month is not None
+    assert (
+        coordinator.data.previous_month.intervals == 30 * 24
+    )  # one poll a day finalizes a whole day
+
+
+async def test_days_are_kept_for_the_previous_month_without_windows(
     hass, mock_entry, monkeypatch
 ) -> None:
     coordinator = make_coordinator(
         hass, mock_entry, monkeypatch, **{CONF_ADDITIONAL_PERIODS: []}
     )
-
-    await poll(coordinator, monkeypatch, T0 + timedelta(minutes=1), 0)
-    await poll(coordinator, monkeypatch, T0 + HOUR + timedelta(minutes=1), 1)
-
-    assert len(coordinator._history) == 1
-
-
-async def test_history_is_trimmed_once_every_window_evicted(
-    hass, mock_entry, monkeypatch
-) -> None:
-    coordinator = make_coordinator(
-        hass, mock_entry, monkeypatch, **{CONF_ADDITIONAL_PERIODS: ["7d", "14d"]}
-    )
-    for hour in range(15 * 24 + 1):
+    start = datetime(2026, 11, 30, 10, tzinfo=UTC)
+    for day in range(40):  # one row every two days, into February
         await poll(
-            coordinator, monkeypatch, T0 + HOUR * hour + timedelta(minutes=1), hour
+            coordinator,
+            monkeypatch,
+            start + timedelta(days=2 * day) + timedelta(minutes=1),
+            day,
         )
-
-    periods = coordinator.data.periods
-    assert periods["7d"].intervals == 168
-    assert periods["14d"].intervals == 336
-    assert periods["14d"].start == T0 + timedelta(days=1)
-    assert len(coordinator._history) == 15 * 24 - 24
+        await poll(
+            coordinator,
+            monkeypatch,
+            start + timedelta(days=2 * day) + HOUR + timedelta(minutes=1),
+            day,
+        )
+    kept = sorted(coordinator._days)
+    assert kept[0] == date(
+        2027, 1, 1
+    )  # January is February's previous month: kept for the archive
+    assert coordinator.data.previous_month is not None
+    assert coordinator.data.previous_month.start == datetime(
+        2027, 1, 1, tzinfo=HELSINKI
+    )
 
 
 async def test_stop_without_a_timer_is_harmless(hass, mock_entry, monkeypatch) -> None:
@@ -489,3 +555,30 @@ async def test_a_failing_source_makes_the_entities_unavailable(
     await coordinator.async_refresh()
 
     assert coordinator.last_update_success is False
+
+
+async def test_restart_restores_the_period_sums(hass, mock_entry, monkeypatch) -> None:
+    """The daily sums are persisted; a new coordinator on the same entry resumes with identical figures."""
+    coordinator = make_coordinator(hass, mock_entry, monkeypatch)
+    await poll(coordinator, monkeypatch, T0 + timedelta(minutes=1), 0)
+    await poll(coordinator, monkeypatch, T0 + HOUR + timedelta(minutes=1), 2)
+    await poll(coordinator, monkeypatch, T0 + 2 * HOUR + timedelta(minutes=1), 3)
+    await (
+        coordinator.async_flush()
+    )  # what unload does; the 15 s delayed save is skipped in tests
+    before = coordinator.data.periods
+
+    restarted = make_coordinator(hass, mock_entry, monkeypatch)
+    await restarted.async_load()
+    await restarted.async_load()  # loading twice is harmless
+    await poll(
+        restarted, monkeypatch, T0 + 2 * HOUR + timedelta(minutes=2), 3
+    )  # opens an interval, folds nothing
+    for period in ("current_month", "7d", "30d"):
+        assert restarted.data.periods[period] == before[period]
+
+    await poll(restarted, monkeypatch, T0 + 3 * HOUR + timedelta(minutes=1), 4)
+    after = restarted.data.periods[PERIOD_CURRENT_MONTH]
+    assert after.kwh == 4.0  # the new interval adds on top of the restored sums
+    assert after.start == datetime(2026, 9, 1, tzinfo=HELSINKI)
+    assert after.end == T0 + 2 * HOUR  # the last finalized interval's start

@@ -1,6 +1,7 @@
 """Entities render the coordinator's results."""
 
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
+from zoneinfo import ZoneInfo
 
 from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
@@ -9,6 +10,8 @@ import pytest
 from custom_components.kulutusvaikutus.coordinator import KulutusvaikutusCoordinator
 from custom_components.kulutusvaikutus.prices import SAHKOTIN_URL
 from tests.test_coordinator import HOUR, poll, set_meter
+
+HELSINKI = ZoneInfo("Europe/Helsinki")
 
 # Recent whole hours: the client trims prices older than 60 days.
 T0 = dt_util.utcnow().replace(minute=0, second=0, microsecond=0) - timedelta(hours=3)
@@ -84,7 +87,9 @@ async def test_period_sensors_follow_the_finalized_intervals(
             "price_source",
         )
     } == {
-        "period_start": T0.isoformat(),
+        "period_start": datetime.combine(
+            T0.date(), datetime.min.time(), HELSINKI
+        ).isoformat(),
         "period_end": (T0 + HOUR).isoformat(),
         "period_kwh": 1.0,
         "intervals": 2,
@@ -117,7 +122,7 @@ async def test_cheap_sensors_describe_the_tracking_period(
     assert cheap.state == "off"
     assert float(ratio.state) == 0.0
     common = {
-        "current_price": 0.10,
+        "current_price": 0.50,  # the interval being sampled right now
         "weighted_average": 0.10,
         "resolution": "hourly",
         "vat_included": True,
@@ -144,3 +149,57 @@ async def test_entities_unavailable_when_the_source_fails(
         hass.states.get(ids["consumption_effect_current_month"]).state == "unavailable"
     )
     assert hass.states.get(ids["cheap_electricity"]).state == "unavailable"
+
+
+async def test_previous_month_figures_appear_after_a_rollover(
+    hass, mock_entry, aioclient_mock, monkeypatch
+) -> None:
+    """The current-month sensors carry the archived figures of the month that just ended."""
+    helsinki = dt_util.now(HELSINKI)
+    first_of_month = helsinki.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+    boundary = first_of_month.astimezone(UTC)
+    prices = [
+        {
+            "date": (boundary + HOUR * offset)
+            .isoformat(timespec="milliseconds")
+            .replace("+00:00", "Z"),
+            "value": value,
+        }
+        for offset, value in ((-1, 100), (0, 200), (1, 300))
+    ]
+    coordinator, ids = await setup_entry(hass, mock_entry, aioclient_mock, prices)
+
+    await poll(coordinator, monkeypatch, boundary - HOUR + timedelta(minutes=1), 0)
+    await poll(
+        coordinator, monkeypatch, boundary + timedelta(minutes=2), 1
+    )  # 1 kWh in the old month's last hour
+    await poll(coordinator, monkeypatch, boundary + HOUR + timedelta(minutes=2), 1)
+
+    effect = hass.states.get(ids["consumption_effect_current_month"])
+    weighted = hass.states.get(ids["weighted_average_price_current_month"])
+    assert effect.attributes["previous_month"] == (
+        first_of_month - timedelta(days=1)
+    ).strftime("%Y-%m")
+    assert effect.attributes["previous_month_effect"] == 0.0  # one interval: simple and weighted averages coincide
+    assert effect.attributes["previous_month_kwh"] == 1.0
+    assert weighted.attributes[
+        "previous_month_weighted_average_price"
+    ] == pytest.approx(0.1)
+    assert (
+        hass.states.get(ids["consumption_effect_7d"]).attributes.get("previous_month")
+        is None
+    )
+
+
+async def test_previous_month_attributes_are_null_before_a_rollover(
+    hass, mock_entry, aioclient_mock, monkeypatch
+) -> None:
+    coordinator, ids = await setup_entry(hass, mock_entry, aioclient_mock)
+    await poll(coordinator, monkeypatch, T0 + HOUR / 60, 0)
+
+    assert (
+        hass.states.get(ids["consumption_effect_current_month"]).attributes[
+            "previous_month"
+        ]
+        is None
+    )

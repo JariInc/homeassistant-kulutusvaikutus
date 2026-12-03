@@ -105,7 +105,7 @@ Attributes: period start/end, resolution, price source, last-fetch time. State s
 
 No backfill: the billing month counts from the first poll after setup or restart (§11.10).
 
-History retention: keep at least 60 days of rows in memory; persist aggregated sums (not every row) to `Store` (see §6). On restart, rehydrate sums and resume — avoids recomputing from the recorder on every boot.
+Bookkeeping: every row is folded into the running sums of its Helsinki calendar day (`DaySums`); the current month is the sum of this month's days and a window of N days is the sum of today's and the previous N−1 days (day-aligned, §11.11). The day records are persisted to `Store` (≤ 62 records, 15 s delayed save, flushed on unload) and rehydrated on restart, so a restart resumes with the same figures. Days are kept while the current month, the previous month (archived as `previous_month_*` attributes) or the longest window needs them; nothing is recomputed from the recorder. §11.10 still holds: a *fresh* install counts from its first poll.
 
 ## 6. Spot prices: sahkotin.fi, cache & backoff
 
@@ -161,7 +161,9 @@ Validation happens in the flow (entity exists, sensor is numeric, tracking perio
 - Sensor unavailable (unknown station) → coordinator marks entities unavailable, logs once per failure (not per poll).
 - Invalid sensor state (`unknown`/`unavailable`/non-numeric) → skipped row, not a crash (one warning per cause, not per poll).
 - The update interval may not exceed the price interval (15-minute prices need a poll every 15 minutes or less); the config flow rejects the combination.
-- Month rollover at 00:00 Helsinki time: archives previous month's sums, resets aggregators.
+- Month rollover at 00:00 Helsinki time needs no reset: the current month is recomputed from the day records by month, and the previous month's days are retained as the archive (`previous_month`, `previous_month_effect`, `previous_month_weighted_average_price`, `previous_month_kwh` on the current-month sensors).
+- The current price is read from the price source for the interval being sampled, so the cheap-electricity sensors work right after a restart.
+- Setup raises `ConfigEntryNotReady` until the consumption sensor is an energy or power sensor; Home Assistant retries with growing intervals.
 - DST: interval boundaries start from HA's local midnight (`Europe/Helsinki` via `zoneinfo`), not UTC arithmetic. Keep row timestamps themselves as **UTC-aware instants**: Python compares the two instants of the fall-back hour as equal when they carry a Helsinki tzinfo, so local-aware datetimes must never be dict keys or equality operands.
 
 ## 10. Testing & CI
@@ -182,4 +184,7 @@ Validation happens in the flow (entity exists, sensor is numeric, tracking perio
 7. **VAT basis: user-selectable, default VAT-inclusive (25.5 %, the `vat` flag)** so the sensors match the bill by default. Confirmed 2026-12-03.
 8. **Cheap ratio is relative, like the boolean:** `(weighted_avg − price) / abs(weighted_avg)` for any sign of the average, so the two cheap-electricity sensors never contradict each other (the earlier `weighted_avg ≤ 0` rule called any negative price fully cheap even when it sat above a negative average). Confirmed 2026-12-03.
 9. **Poll interval ≤ price interval:** a slower poll would lose 15-minute intervals, so the config flow rejects it. Confirmed 2026-12-03.
-10. **No backfill:** the billing month counts from the first poll after setup or restart; nothing is read from the recorder or statistics. Confirmed 2026-12-03.
+10. **No backfill:** a fresh install counts from its first poll; nothing is read from the recorder or statistics. A restart restores the integration's own persisted day sums (§11.11). Confirmed 2026-12-03.
+11. **Daily sums, day-aligned windows:** periods are sums of Helsinki-day records persisted in the `Store`; a window of N days covers today and the N−1 days before it. Confirmed 2026-12-03.
+12. **Previous month as attributes** on the current-month sensors, not as extra sensors. Confirmed 2026-12-03.
+13. **`ConfigEntryNotReady` until the consumption sensor is usable** (energy or power sensor). Confirmed 2026-12-03.

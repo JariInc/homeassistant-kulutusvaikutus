@@ -54,6 +54,8 @@ Exit: 100% coverage on `prices.py`/`coordinator.py`; backoff path covered; no re
 
 ## Phase 4 — Lifecycle hardening (1–2 days)
 
+**Status: done 2026-12-03** (86 tests, 100 % coverage; cold-start restore is a test). Decisions taken with the maintainer: period sums are kept per Helsinki day in the `Store` (≤ 62 day records) and the windows are day-aligned (today plus N−1 days); the previous month's figures are attributes on the current-month sensors; setup reports `ConfigEntryNotReady` until the consumption sensor is an energy or power sensor. Still open: the 24 h soak test on a Raspberry Pi.
+
 - Month rollover (archive + reset aggregators), DST handling via `zoneinfo`, rehydration of sums from `Store` on restart.
 - Startup error budget: `UpdateFailed` only when no data at all; log-once per failure; unavailable → coordinator unavailable.
 - Docs: `README.md` (install via HACS, config walkthrough, sensor list), `manifest.json` version bump flow.

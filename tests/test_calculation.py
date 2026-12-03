@@ -1,7 +1,7 @@
 """Tests for the pure kulutusvaikutus math."""
 
 from collections.abc import Iterable
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 import json
 from math import fsum
 from zoneinfo import ZoneInfo
@@ -11,6 +11,7 @@ import pytest
 from custom_components.kulutusvaikutus.calculation import (
     PeriodAggregator,
     PriceRow,
+    day_key,
     interval_start,
     month_key,
 )
@@ -132,24 +133,27 @@ def test_zero_weighted_average() -> None:
     assert agg.cheap_bool(0.0) is False
 
 
-def test_remove_undoes_add() -> None:
-    """Rolling windows drop the oldest rows again; the sums must return to where they were."""
+def test_sum_of_adds_the_parts() -> None:
+    """Periods are summed from their daily sums; the totals must equal folding the rows directly."""
     rows = [
         PriceRow(datetime(2026, 9, 1, hour, tzinfo=HELSINKI), price, kwh)
         for hour, price, kwh in ((0, 0.1, 1.0), (1, 0.3, 2.0), (2, 0.2, 0.5))
     ]
-    agg = aggregate(rows)
-    before = (agg.sum_price, agg.sum_price_kwh, agg.sum_kwh, agg.count)
-    agg.remove(rows[1])
-    agg.add(rows[1])
-    assert (agg.sum_price, agg.sum_price_kwh, agg.sum_kwh, agg.count) == pytest.approx(
-        before
+    per_day = [aggregate(rows[:2]), aggregate(rows[2:])]
+    assert PeriodAggregator.sum_of(iter(per_day)).count == 3  # any iterable, read once
+    total = PeriodAggregator.sum_of(per_day)
+    assert (total.sum_price, total.sum_price_kwh, total.sum_kwh, total.count) == (
+        aggregate(rows).sum_price,
+        aggregate(rows).sum_price_kwh,
+        aggregate(rows).sum_kwh,
+        aggregate(rows).count,
     )
-    agg.remove(rows[2])
-    for attribute in ("sum_price", "sum_price_kwh", "sum_kwh", "count"):
-        assert getattr(agg, attribute) == pytest.approx(
-            getattr(aggregate(rows[:2]), attribute)
-        )
+    assert PeriodAggregator.sum_of([]).count == 0
+
+
+def test_day_key_follows_helsinki_midnight() -> None:
+    assert day_key(datetime.fromisoformat("2026-09-30T20:59:00Z")) == date(2026, 9, 30)
+    assert day_key(datetime.fromisoformat("2026-09-30T21:00:00Z")) == date(2026, 10, 1)
 
 
 @pytest.mark.parametrize(
