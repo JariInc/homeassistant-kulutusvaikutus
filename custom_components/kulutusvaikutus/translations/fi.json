@@ -117,7 +117,7 @@
     "step": {
       "init": {
         "title": "Kulutusvaikutuksen asetukset",
-        "description": "Hinnan tarkkuus, ALV-valinta, jaksot ja päivitysväli.",
+        "description": "Hinnan tarkkuus, ALV-valinta, jaksot ja päivityksen liipaisin.",
         "data": {
           "resolution": "Hinnan tarkkuus",
           "vat": "Hinnat sisältävät ALV:n",

@@ -206,7 +206,7 @@ class KulutusvaikutusConfigFlow(ConfigFlow, domain=DOMAIN):
 
 
 class KulutusvaikutusOptionsFlow(OptionsFlow):
-    """Edit resolution, VAT basis, periods and update interval."""
+    """Edit resolution, VAT basis, periods and update trigger."""
 
     def __init__(self, config_entry: KulutusvaikutusConfigEntry) -> None:
         """Keep the entry to read the current options from."""
