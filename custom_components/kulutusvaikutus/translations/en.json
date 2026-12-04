@@ -14,17 +14,6 @@
           "tracking_period": "Tracking period for cheap electricity",
           "update_interval": "Update interval (minutes)"
         }
-      },
-      "init": {
-        "title": "Kulutusvaikutus options",
-        "description": "Resolution, VAT basis, periods and update interval.",
-        "data": {
-          "resolution": "Price resolution",
-          "vat": "Prices include VAT",
-          "additional_periods": "Additional periods",
-          "tracking_period": "Tracking period for cheap electricity",
-          "update_interval": "Update interval (minutes)"
-        }
       }
     },
     "error": {
@@ -115,6 +104,25 @@
       "cheap_electricity": {
         "name": "Cheap electricity"
       }
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Kulutusvaikutus options",
+        "description": "Resolution, VAT basis, periods and update interval.",
+        "data": {
+          "resolution": "Price resolution",
+          "vat": "Prices include VAT",
+          "additional_periods": "Additional periods",
+          "tracking_period": "Tracking period for cheap electricity",
+          "update_interval": "Update interval (minutes)"
+        }
+      }
+    },
+    "error": {
+      "tracking_not_additional": "The tracking period must be the current month or one of the additional periods",
+      "interval_too_long": "The update interval must not be longer than the price interval (15 minutes for 15-minute prices)"
     }
   }
 }
