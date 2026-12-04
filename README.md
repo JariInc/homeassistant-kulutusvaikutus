@@ -102,7 +102,7 @@ uv run ty check
 
 1. Päivitä `version`-kenttä tiedostossa `custom_components/kulutusvaikutus/manifest.json` (semver).
 2. Yhdistä muutos `main`-haaraan. CI suorittaa yksikkötestit (100 %:n haarakattavuusvaatimus), tietoturva-auditoinnin, linttauksen, tyyppitarkistuksen ja hassfest-validoinnin.
-3. Puske versiotagi `v<versio>`: julkaisuputki ajaa tarkistukset uudelleen, paketoi `custom_components/kulutusvaikutus`-hakemiston zip-tiedostoksi ja julkaisee GitHub-releasen, josta Marketplace asentaa integraation.
+3. Puske versiotagi `v<versio>`: julkaisuputki ajaa tarkistukset uudelleen, paketoi `custom_components/kulutusvaikutus`-hakemiston zip-tiedostoksi ja julkaisee GitHub-releasen, josta Marketplace asentaa integraation. Muutokset tuodaan pull requesteina, joten GitHub kokoaa julkaisun muutoslistan automaattisesti yhdistetyistä pull requesteista.
 
 ## Tietolähde ja lisenssi
 
