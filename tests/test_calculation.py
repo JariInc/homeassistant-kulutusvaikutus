@@ -19,6 +19,7 @@ from custom_components.kulutusvaikutus.const import Resolution
 from tests.conftest import FIXTURES, load_consumption, load_prices
 
 HELSINKI = ZoneInfo("Europe/Helsinki")
+MOMENT = datetime(2026, 9, 1, 10, tzinfo=UTC)
 
 # The bill prints cents per kWh with two decimals.
 BILL_ACCURACY = 5e-5
@@ -312,3 +313,31 @@ def test_the_boundary_step_holds_across_dst() -> None:
         start = interval_start(moment, Resolution.HOURLY)
         step = start + timedelta(hours=1)
         assert interval_start(step, Resolution.HOURLY) == step
+
+
+def test_a_running_row_counts_for_its_elapsed_share() -> None:
+    """The row of an interval still running joins the simple average gradually, never in one step."""
+    finished = PeriodAggregator()
+    finished.add(PriceRow(MOMENT, 0.10, 1.0))
+    running = PeriodAggregator.from_row(
+        PriceRow(MOMENT + timedelta(hours=1), 0.30, 0.4), 0.5
+    )
+    aggregator = PeriodAggregator.sum_of([finished, running])
+
+    assert aggregator.count == 1
+    assert aggregator.intervals == 2  # the finished row plus the running one
+    assert aggregator.simple_average() == pytest.approx((0.10 + 0.30 * 0.5) / 1.5)
+    assert aggregator.weighted_average() == pytest.approx((0.10 + 0.30 * 0.4) / 1.4)
+
+
+def test_a_running_row_at_its_first_instant_changes_nothing() -> None:
+    """At the very start of the interval the simple average equals the finished rows'."""
+    finished = PeriodAggregator()
+    finished.add(PriceRow(MOMENT, 0.10, 1.0))
+    running = PeriodAggregator.from_row(
+        PriceRow(MOMENT + timedelta(hours=1), 0.90, 0.0), 0.0
+    )
+    aggregator = PeriodAggregator.sum_of([finished, running])
+
+    assert aggregator.simple_average() == pytest.approx(0.10)
+    assert aggregator.intervals == 2

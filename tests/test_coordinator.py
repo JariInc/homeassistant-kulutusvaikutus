@@ -555,8 +555,18 @@ async def test_restart_restores_the_period_sums(hass, mock_entry, monkeypatch) -
     await poll(
         restarted, monkeypatch, T0 + 2 * HOUR + timedelta(minutes=2), 3
     )  # opens an interval, folds nothing
+    assert restarted._state() == coordinator._state()  # the finished sums survived
     for period in ("current_month", "7d", "30d"):
-        assert restarted.data.periods[period] == before[period]
+        was, now = before[period], restarted.data.periods[period]
+        assert (now.kwh, now.intervals, now.start, now.end) == (
+            was.kwh,
+            was.intervals,
+            was.start,
+            was.end,
+        )
+        # The running interval's share of the elapsed time differs between the two polls.
+        assert now.weighted_average == pytest.approx(was.weighted_average, abs=1e-9)
+        assert now.simple_average == pytest.approx(was.simple_average, abs=1e-3)
 
     await poll(restarted, monkeypatch, T0 + 3 * HOUR + timedelta(minutes=1), 4)
     after = restarted.data.periods[PERIOD_CURRENT_MONTH]
@@ -904,3 +914,30 @@ async def test_the_day_period_is_empty_on_a_fresh_day(
     assert coordinator.data.previous_month.kwh == pytest.approx(
         1.0
     )  # September's last hour
+
+
+async def test_the_running_interval_joins_the_simple_average_as_time_passes(
+    hass, mock_entry, monkeypatch
+) -> None:
+    """A price turn is seamless: the running interval's price counts for the share of it that elapsed."""
+    coordinator = make_coordinator(
+        hass, mock_entry, monkeypatch, source=FakeSource({T0: 0.10, T0 + HOUR: 0.50})
+    )
+    await poll(coordinator, monkeypatch, T0 + timedelta(minutes=1), 0)
+    await poll(coordinator, monkeypatch, T0 + timedelta(minutes=30), 0.5)
+    await poll(coordinator, monkeypatch, T0 + HOUR + timedelta(minutes=1), 1)
+
+    share = (T0 + HOUR + timedelta(minutes=1) - (T0 + HOUR)) / HOUR
+    month = coordinator.data.periods[PERIOD_CURRENT_MONTH]
+    assert month.simple_average == pytest.approx(
+        (0.10 + 0.50 * share) / (1 + share)
+    )  # not (0.10 + 0.50) / 2, which would drop the effect at the turn
+    assert month.intervals == 2  # the closed one plus the running one
+
+    await poll(coordinator, monkeypatch, T0 + HOUR + timedelta(minutes=30), 1)
+    half = coordinator.data.periods[PERIOD_CURRENT_MONTH]
+    assert half.simple_average == pytest.approx((0.10 + 0.50 * 0.5) / 1.5)
+
+    await poll(coordinator, monkeypatch, T0 + 2 * HOUR + timedelta(minutes=1), 1)
+    closed = coordinator.data.periods[PERIOD_CURRENT_MONTH]
+    assert closed.simple_average == pytest.approx(0.30)  # the finished row, exactly

@@ -304,15 +304,21 @@ async def test_prices_can_be_shown_in_cents(
     await poll(coordinator, monkeypatch, T0 + HOUR + HOUR / 60, 1)
     await hass.async_block_till_done()
 
+    data = coordinator.data
+    month = data.periods["current_month"]
+    cheap = hass.states.get(ids["cheap_electricity"])
     effect = hass.states.get(ids["consumption_effect_current_month"])
     weighted = hass.states.get(ids["weighted_average_price_current_month"])
-    cheap = hass.states.get(ids["cheap_electricity"])
     ratio = hass.states.get(ids["cheap_electricity_ratio"])
-    assert float(effect.state) == pytest.approx(-20.0)  # -0.20 €/kWh
+    assert float(effect.state) == pytest.approx(month.effect * 100)
     assert effect.attributes["unit_of_measurement"] == "c/kWh"
-    assert float(weighted.state) == pytest.approx(10.0)
+    assert float(weighted.state) == pytest.approx(month.weighted_average * 100)
     assert weighted.attributes["price_unit"] == "c/kWh"
-    assert cheap.attributes["current_price"] == pytest.approx(50.0)
-    assert cheap.attributes["weighted_average"] == pytest.approx(10.0)
-    assert ratio.attributes["current_price"] == pytest.approx(50.0)
-    assert ratio.attributes["weighted_average"] == pytest.approx(10.0)
+    assert cheap.attributes["current_price"] == pytest.approx(data.current_price * 100)
+    assert cheap.attributes["weighted_average"] == pytest.approx(
+        month.weighted_average * 100
+    )
+    assert ratio.attributes["current_price"] == pytest.approx(data.current_price * 100)
+    assert ratio.attributes["weighted_average"] == pytest.approx(
+        month.weighted_average * 100
+    )
