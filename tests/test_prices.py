@@ -246,3 +246,22 @@ async def test_create_price_source_follows_the_entry(hass, mock_entry) -> None:
         data={CONF_SPOT_SOURCE: SPOT_SOURCE_SENSOR, CONF_SPOT_ENTITY_ID: "sensor.spot"},
     )
     assert isinstance(create_price_source(hass, mock_entry), SensorSource)
+
+
+async def test_an_unusable_spot_sensor_is_reported_once(
+    hass, mock_entry, caplog
+) -> None:
+    mock_entry.add_to_hass(hass)
+    hass.config_entries.async_update_entry(
+        mock_entry,
+        data={CONF_SPOT_SOURCE: SPOT_SOURCE_SENSOR, CONF_SPOT_ENTITY_ID: "sensor.spot"},
+        options=MOCK_OPTIONS,
+    )
+    source = SensorSource(hass, mock_entry)
+
+    hass.states.async_set("sensor.spot", "unavailable")
+    await source.async_sample(T0)
+    await source.async_sample(T0 + timedelta(minutes=5))
+    await source.async_sample(T0 + timedelta(minutes=10))  # the entity is gone now
+
+    assert caplog.text.count("has no numeric state") == 1

@@ -70,6 +70,21 @@ Lisäattribuutit:
 - **Integraatio odottaa alustusta (*setup retry*):** valittua kulutussensoria ei vielä löydy tai sitä ei tunnisteta energia- (`kWh`, `Wh`) eikä tehosensoriksi (`W`, `kW`). Home Assistant yrittää alustusta automaattisesti uudelleen, kun sensori tulee käyttöön.
 - **Lukemat poikkeavat sähkölaskusta:** tarkista ALV-asetus ja huomioi, että omaa hintasensoria käytettäessä sen arvo luetaan sellaisenaan (`€/kWh`) ilman ALV-muunnosta. Jos integraatio on otettu käyttöön kesken kuukauden, luvut vastaavat sähkölaskua vasta seuraavasta täydestä kalenterikuukaudesta alkaen.
 
+### Lokitus
+
+Käyttöönotosta kirjataan lokiin yksi `INFO`-rivi (kulutussensori, tunnistettu tyyppi, hintalähde, tarkkuus ja päivitysväli). Syy siihen, miksi jokin arvo on `unknown` tai jakso ohitetaan, kirjataan kertaalleen `WARNING`-tasona. `DEBUG`-tasolla lokiin tulee lisäksi rivi jokaisesta kyselystä ja jokaisesta päättyneestä jaksosta.
+
+Ota `DEBUG` käyttöön lisäämällä `configuration.yaml`-tiedostoon ja käynnistämällä Home Assistant uudelleen:
+
+```yaml
+logger:
+  default: warning
+  logs:
+    custom_components.kulutusvaikutus: debug
+```
+
+Loki löytyy kohdasta **Asetukset → Järjestelmä → Lokit** (tai `home-assistant.log`, esim. `ha core logs`). Muista poistaa rivi, kun vianmääritys on tehty.
+
 ## Kehitys
 
 Työskentelyohjeet ja komennot löytyvät tiedostosta `AGENTS.md`, arkkitehtuuri ja suunnittelupäätökset tiedostosta `ARCHITECTURE.md` sekä vaiheistus tiedostosta `IMPLEMENTATION.md`.

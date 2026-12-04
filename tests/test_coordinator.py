@@ -5,6 +5,7 @@ into the period bookkeeping.
 """
 
 from datetime import UTC, date, datetime, timedelta
+import logging
 from typing import cast
 from zoneinfo import ZoneInfo
 
@@ -26,6 +27,8 @@ from custom_components.kulutusvaikutus.const import (
 )
 from custom_components.kulutusvaikutus.coordinator import KulutusvaikutusCoordinator
 from tests.conftest import MOCK_OPTIONS
+
+LOGGER = "custom_components.kulutusvaikutus.coordinator"
 
 HELSINKI = ZoneInfo("Europe/Helsinki")
 
@@ -586,3 +589,64 @@ async def test_restart_restores_the_period_sums(hass, mock_entry, monkeypatch) -
     assert after.kwh == 4.0  # the new interval adds on top of the restored sums
     assert after.start == datetime(2026, 9, 1, tzinfo=HELSINKI)
     assert after.end == T0 + 2 * HOUR  # the last finalized interval's start
+
+
+async def test_setup_logs_what_it_detected(
+    hass, mock_entry, monkeypatch, caplog
+) -> None:
+    """The INFO line names the sensor, its kind, the price source and the poll interval."""
+    caplog.set_level(logging.INFO, logger=LOGGER)
+    make_coordinator(hass, mock_entry, monkeypatch, meter="power")
+
+    assert "detected as power" in caplog.text
+    assert "sahkotin" in caplog.text
+
+
+async def test_a_non_numeric_reading_is_reported_on_the_poll(
+    hass, mock_entry, monkeypatch, caplog
+) -> None:
+    """A sensor that is unknown at poll time is reported even when no interval is finalized."""
+    coordinator = make_coordinator(hass, mock_entry, monkeypatch)
+
+    await poll(coordinator, monkeypatch, T0 + timedelta(minutes=1), "unknown")
+    await poll(coordinator, monkeypatch, T0 + timedelta(minutes=2), "unavailable")
+
+    assert caplog.text.count("has no numeric reading") == 1
+
+
+async def test_a_missing_price_for_now_is_reported_once(
+    hass, mock_entry, monkeypatch, caplog
+) -> None:
+    coordinator = make_coordinator(hass, mock_entry, monkeypatch, source=FakeSource({}))
+
+    await poll(coordinator, monkeypatch, T0 + timedelta(minutes=1), 0)
+    await poll(coordinator, monkeypatch, T0 + timedelta(minutes=2), 0)
+
+    assert caplog.text.count("Missing spot price") == 1
+
+
+async def test_a_zero_consumption_period_is_reported_once(
+    hass, mock_entry, monkeypatch, caplog
+) -> None:
+    coordinator = make_coordinator(hass, mock_entry, monkeypatch)
+
+    await poll(coordinator, monkeypatch, T0 + timedelta(minutes=1), 0)
+    await poll(coordinator, monkeypatch, T0 + HOUR + timedelta(minutes=1), 0)
+    await poll(coordinator, monkeypatch, T0 + 2 * HOUR + timedelta(minutes=1), 0)
+
+    month = coordinator.data.periods[PERIOD_CURRENT_MONTH]
+    assert month.weighted_average is None
+    assert caplog.text.count("No consumption in current_month") == 1
+
+
+async def test_debug_logs_one_line_per_poll_and_per_folded_interval(
+    hass, mock_entry, monkeypatch, caplog
+) -> None:
+    caplog.set_level(logging.DEBUG, logger=LOGGER)
+    coordinator = make_coordinator(hass, mock_entry, monkeypatch)
+
+    await poll(coordinator, monkeypatch, T0 + timedelta(minutes=1), 0)
+    await poll(coordinator, monkeypatch, T0 + HOUR + timedelta(minutes=1), 2)
+
+    assert caplog.text.count("Poll at ") == 2
+    assert caplog.text.count("Folded ") == 1

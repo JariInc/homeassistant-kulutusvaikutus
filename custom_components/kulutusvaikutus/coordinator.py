@@ -135,6 +135,22 @@ class ConsumptionTracker:
         """'energy', 'power' or None while the sensor is not an energy or power sensor."""
         return self._kind
 
+    @property
+    def entity_id(self) -> str:
+        """The consumption sensor this tracker reads."""
+        return self._entity_id
+
+    @property
+    def state(self) -> str | None:
+        """The sensor's raw state, None when the entity does not exist."""
+        state = self._hass.states.get(self._entity_id)
+        return None if state is None else state.state
+
+    @property
+    def reading(self) -> float | None:
+        """The latest numeric reading in kWh terms, None when it is not usable."""
+        return self._reading()
+
     def begin(self, now: datetime) -> None:
         """Start a new interval at this poll."""
         if self._kind is None:  # the sensor may have been unavailable at setup
@@ -245,6 +261,14 @@ class KulutusvaikutusCoordinator(DataUpdateCoordinator[KulutusvaikutusData]):
             name=entry.title,
             update_interval=timedelta(minutes=int(entry.options[CONF_UPDATE_INTERVAL])),
         )
+        _LOGGER.info(
+            "Consumption %s detected as %s, prices from %s at %s resolution, polling every %s min",
+            self._consumption.entity_id,
+            self._consumption.kind or "an unknown sensor kind",
+            entry.data[CONF_SPOT_SOURCE],
+            self._resolution.value,
+            entry.options[CONF_UPDATE_INTERVAL],
+        )
 
     async def async_load(self) -> None:
         """Rehydrate the daily sums saved before the last restart."""
@@ -307,8 +331,32 @@ class KulutusvaikutusCoordinator(DataUpdateCoordinator[KulutusvaikutusData]):
             self._pending = current
             self._consumption.begin(now)
         self._consumption.sample(now)
+        if self._consumption.reading is None:
+            self._warn_once(
+                "not_numeric",
+                "Consumption sensor %s has no numeric reading (%s); consumption is not counted",
+                self._consumption.entity_id,
+                self._consumption.state,
+            )
         price_now = await self._source.async_price(current)
-        return self._results(now, price_now)
+        if price_now is None:
+            self._warn_once(
+                "no_price_now",
+                "Missing spot price for interval %s; the cheap-electricity sensors stay unknown",
+                current,
+            )
+        data = self._results(now, price_now)
+        month = data.periods[PERIOD_CURRENT_MONTH]
+        _LOGGER.debug(
+            "Poll at %s: price now %s, cheap %s, current month %s EUR/kWh over %s kWh in %s intervals",
+            current,
+            price_now,
+            data.cheap,
+            month.effect,
+            month.kwh,
+            month.intervals,
+        )
+        return data
 
     async def _async_finish(
         self, first: datetime, end: datetime, now: datetime
@@ -338,6 +386,9 @@ class KulutusvaikutusCoordinator(DataUpdateCoordinator[KulutusvaikutusData]):
         sums = self._days.setdefault(day, DaySums())
         sums.aggregator.add(row)
         sums.last = row.timestamp
+        _LOGGER.debug(
+            "Folded %s: %.4f EUR/kWh, %.3f kWh", row.timestamp, row.price, row.kwh
+        )
         self._retire(day)
         self._store.async_delay_save(self._state)
 
@@ -415,6 +466,13 @@ class KulutusvaikutusCoordinator(DataUpdateCoordinator[KulutusvaikutusData]):
 
     def _result(self, period: str, days: list[date]) -> PeriodResult:
         aggregator = PeriodAggregator.sum_of(self._days[day].aggregator for day in days)
+        if aggregator.count and not aggregator.sum_kwh:
+            self._warn_once(
+                f"empty:{period}",
+                "No consumption in %s since %s; its weighted average price stays unknown",
+                period,
+                days[0],
+            )
         moments = (self._days[day].last for day in days)
         last = [moment for moment in moments if moment is not None]
         return PeriodResult(

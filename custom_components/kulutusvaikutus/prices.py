@@ -179,6 +179,7 @@ class SahkotinSource:
     async def _async_fetch(self, start: datetime, end: datetime) -> None:
         now = self._now()
         if self._retry_at is not None and now < self._retry_at:
+            _LOGGER.debug("sahkotin.fi: backing off until %s", self._retry_at)
             return
         try:
             rows = await self._async_request(start, end)
@@ -191,6 +192,13 @@ class SahkotinSource:
         for moment, value in rows:
             if moment is not None:
                 self._prices[moment.astimezone(UTC)] = float(value) / 1000
+        _LOGGER.debug(
+            "sahkotin.fi: %s rows for [%s, %s), %s intervals cached",
+            len(rows),
+            start,
+            end,
+            len(self._prices),
+        )
         self._failures = 0
         self._retry_at = None
         cutoff = now - _RETENTION
@@ -216,10 +224,19 @@ class SensorSource:
         self._entity_id: str = entry.data[CONF_SPOT_ENTITY_ID]
         self._resolution = Resolution(entry.options[CONF_RESOLUTION])
         self._samples: dict[datetime, float] = {}
+        self._warned = False
 
     async def async_sample(self, now: datetime) -> None:
         """Keep the latest numeric state seen in the current interval."""
-        price = numeric_state(self._hass.states.get(self._entity_id))
+        state = self._hass.states.get(self._entity_id)
+        price = numeric_state(state)
+        if price is None and not self._warned:
+            self._warned = True
+            _LOGGER.warning(
+                "Spot price sensor %s has no numeric state (%s); intervals without a sample are skipped",
+                self._entity_id,
+                state.state if state is not None else None,
+            )
         if price is not None:
             self._samples[interval_start(now, self._resolution)] = price
         cutoff = interval_start(now, self._resolution) - timedelta(days=1)
