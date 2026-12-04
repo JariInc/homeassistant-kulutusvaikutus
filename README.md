@@ -1,6 +1,6 @@
 # Kulutusvaikutus – Home Assistant -integraatio
 
-**English summary.** This custom integration for Home Assistant calculates the Finnish electricity-contract *kulutusvaikutus* in real time: the billing month's consumption-weighted average spot price minus the simple average spot price, in €/kWh, signed as on the bill (negative = credit). It reads spot prices from sahkotin.fi (or your own price sensor) and consumption from an energy sensor, exposes the figures per billing month and for day-aligned windows (7/14/30/60 days) as sensors, and provides a "cheap electricity now" indicator. Install it through HACS as a custom repository (category *Integration*), select your price source and consumption sensor, and compare the values with your electricity bill. Requires Home Assistant 2026.12 or newer. The rest of this document is in Finnish.
+**English summary.** This custom integration for Home Assistant calculates the Finnish electricity-contract *kulutusvaikutus* in real time: the billing month's consumption-weighted average spot price minus the simple average spot price, in €/kWh, signed as on the bill (negative = credit). It reads spot prices from sahkotin.fi (or your own price sensor) and consumption from an energy sensor, exposes the figures per billing month and for day-aligned windows (7/14/30/60 days) as sensors, and provides a "cheap electricity now" indicator. Install it from the Marketplace built into Home Assistant (*Settings → Marketplace → Add from a GitHub link*), select your price source and consumption sensor, and compare the values with your electricity bill. Requires Home Assistant 2026.12 or newer. The rest of this document is in Finnish.
 
 ## Mikä tämä on
 
@@ -12,11 +12,12 @@ Kulutusvaikutteisessa sähkösopimuksessa (ns. hybridisopimus) kiinteään perus
 
 ## Asennus
 
-1. Asenna [HACS](https://hacs.xyz), jos se ei ole vielä käytössä.
-2. Avaa HACS → oikean yläkulman valikko (⋮) → *Custom repositories*.
-3. Lisää osoitteeksi `https://github.com/JariInc/homeassistant-kulutusvaikutus` ja valitse kategoriaksi *Integration*.
-4. Etsi HACSista *Kulutusvaikutus* ja valitse *Lataa* (*Download*).
-5. Käynnistä Home Assistant uudelleen.
+[Marketplace](https://www.home-assistant.io/integrations/marketplace/) on osa Home Assistantia 2026.11 alkaen, joten erillistä asennusta ei tarvita:
+
+1. Avaa **Asetukset → Marketplace**.
+2. Valitse **Add from a GitHub link** (*Add from link*) ja liitä osoitteeksi `https://github.com/JariInc/homeassistant-kulutusvaikutus`. Valitse tyypiksi *Integration*, jos Marketplace kysyy sitä. Oman repositorion lisääminen pyytää ensin yhdistämään GitHub-tilin.
+3. Asenna *Kulutusvaikutus* listauksesta (*Install*).
+4. Käynnistä Home Assistant uudelleen, jos Home Assistant pyytää sitä.
 
 Vaatimukset: Home Assistant 2026.12 tai uudempi (Python ≥ 3.14.2). Integraatio ei asenna ulkoisia lisäkirjastoja.
 
@@ -100,7 +101,7 @@ uv run ty check
 
 1. Päivitä `version`-kenttä tiedostossa `custom_components/kulutusvaikutus/manifest.json` (semver).
 2. Yhdistä muutos `main`-haaraan. CI suorittaa yksikkötestit (100 %:n haarakattavuusvaatimus), tietoturva-auditoinnin, linttauksen, tyyppitarkistuksen ja hassfest-validoinnin.
-3. Puske versiotagi `v<versio>`: julkaisuputki ajaa tarkistukset uudelleen, paketoi `custom_components/kulutusvaikutus`-hakemiston zip-tiedostoksi ja julkaisee GitHub-releasen HACSia varten.
+3. Puske versiotagi `v<versio>`: julkaisuputki ajaa tarkistukset uudelleen, paketoi `custom_components/kulutusvaikutus`-hakemiston zip-tiedostoksi ja julkaisee GitHub-releasen, josta Marketplace asentaa integraation.
 
 ## Tietolähde ja lisenssi
 

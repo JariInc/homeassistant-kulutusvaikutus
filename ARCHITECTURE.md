@@ -170,7 +170,7 @@ Validation happens in the flow (entity exists, sensor is numeric, tracking perio
 - `pytest`, **100% coverage gate**, `ty` strict, `ruff` check+format, `pip-audit`, `hassfest` — all in GitHub Actions.
 - Validation: real price + consumption fixtures per billing month, compared against the bill (`tests/fixtures/<month>.expected.json`; layout in `AGENTS.md` → Testing rules).
 - Edge tests: month boundary, DST shift, zero consumption, negative spot prices, backoff timing (fake clock), sensor `unknown` states.
-- Release: green CI on `main` → automatic GitHub release / HACS version bump via `manifest.json` version.
+- Release: green CI on `main` → GitHub release / Marketplace update via the `manifest.json` version.
 
 ## 11. Decisions (confirmed)
 

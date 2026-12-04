@@ -2,7 +2,7 @@
 
 Phased, vertical-slice-first plan. Source of truth for product/design remains `AGENTS.md` + `ARCHITECTURE.md`; this file sequences the work.
 
-**Confirmed assumptions:** vertical-slice-first · user supplies real CSV fixtures · HACS + GitHub release distribution · domain `kulutusvaikutus` · HA 2026.12 floor.
+**Confirmed assumptions:** vertical-slice-first · user supplies real CSV fixtures · Marketplace + GitHub release distribution · domain `kulutusvaikutus` · HA 2026.12 floor.
 
 ## Phase 0 — Repo + toolchain bootstrap (½ day)
 
@@ -12,7 +12,7 @@ Deliverables:
 - `pyproject.toml` (`uv`), `ruff` + `ty` (strict), `pytest`/`pytest-asyncio` config, coverage gate 100%.
 - `custom_components/kulutusvaikutus/manifest.json` (domain, version `0.1.0`, `config_flow` — `false` until Phase 2 adds `config_flow.py`, hassfest rejects the promise without the file — `iot_class`, `integration_type`) + minimal `__init__.py` so `hassfest` passes on an empty shell.
 - `.github/workflows/ci.yml`: tests → audit → lint → type check → hassfest (already green on empty shell).
-- `hacs.json` (`zip_release` + `filename`) for HACS install.
+- `hacs.json` (`zip_release` + `filename`) for the Marketplace install.
 
 Exit: `uv sync && uv run pytest && uv run ruff check . && uv run ty check` all green.
 
@@ -58,19 +58,19 @@ Exit: 100% coverage on `prices.py`/`coordinator.py`; backoff path covered; no re
 
 - Month rollover (archive + reset aggregators), DST handling via `zoneinfo`, rehydration of sums from `Store` on restart.
 - Startup error budget: `UpdateFailed` only when no data at all; log-once per failure; unavailable → coordinator unavailable.
-- Docs: `README.md` (install via HACS, config walkthrough, sensor list), `manifest.json` version bump flow.
+- Docs: `README.md` (install via the Marketplace, config walkthrough, sensor list), `manifest.json` version bump flow.
 
 Exit: cold-start test restores correct averages; manual HA soak test on Pi for 24h stable.
 
 ## Phase 5 — Release pipeline (1 day)
 
-**Status: done 2026-12-03.** The default-store submission (hacs/integration entry) is skipped by maintainer decision; the integration installs through HACS custom repositories. The repository carries an MIT LICENSE. The first release is tagged `v0.1.0`.
+**Status: done 2026-12-03.** The destination is the Marketplace, from a GitHub link (custom repository); a catalog entry (`hacs/default`) is skipped by maintainer decision. The repository carries an MIT LICENSE. The first release is tagged `v0.1.0`.
 
 - `.github/workflows/release.yml`: on `v*` tag or `release: published` — re-run CI gate, zip `custom_components/kulutusvaikutus`, attach as release asset, stamp version from `manifest.json`.
-- HACS repo listing (`hacs/integration` entry), GitHub release notes template. Default-store listing also needs an OSI-approved `LICENSE` file (none in the repo yet).
-- Tags: `v0.1.0` (first HACS version), then semver.
+- GitHub release notes template. A catalog listing would also need an OSI-approved `LICENSE` file (none in the repo yet).
+- Tags: `v0.1.0` (first Marketplace version), then semver.
 
-Exit: tag push → green CI → HACS release asset visible; install via HACS end-to-end verified.
+Exit: tag push → green CI → release asset visible; install via the Marketplace end-to-end verified.
 
 ## Test matrix (every phase)
 

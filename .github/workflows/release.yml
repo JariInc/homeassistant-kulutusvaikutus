@@ -1,7 +1,7 @@
 name: Release
 
 # A pushed v* tag re-runs the CI gate, checks the tag against manifest.json and
-# publishes a GitHub release with the HACS zip (hacs.json: zip_release + filename).
+# publishes a GitHub release with the zip the Marketplace installs (hacs.json: zip_release + filename).
 on:
   push:
     tags: ["v*"]
@@ -21,9 +21,9 @@ jobs:
         run: |
           version="$(python3 -c 'import json; print(json.load(open("custom_components/kulutusvaikutus/manifest.json"))["version"])')"
           test "$GITHUB_REF_NAME" = "v$version" || { echo "::error::tag $GITHUB_REF_NAME does not match manifest version $version"; exit 1; }
-      # HACS extracts a zip_release straight into custom_components/<domain>/,
+      # The Marketplace extracts a zip_release straight into custom_components/<domain>/,
       # so manifest.json has to sit at the zip root with no folder around it.
-      - name: Pack the integration for HACS
+      - name: Pack the integration for the Marketplace
         run: |
           cd custom_components/kulutusvaikutus
           zip -r "$RUNNER_TEMP/kulutusvaikutus.zip" . -x '*__pycache__*' '*.pyc'
