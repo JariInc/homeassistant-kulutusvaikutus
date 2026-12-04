@@ -57,8 +57,7 @@ class FakeSource:
 
 METER_KINDS = {
     "energy": {"unit_of_measurement": "kWh", "device_class": "energy"},
-    "power": {"unit_of_measurement": "W", "device_class": "power"},
-    "power_kW": {"unit_of_measurement": "kW", "device_class": "power"},
+    "watt_hours": {"unit_of_measurement": "Wh", "device_class": "energy"},
     "other": {"unit_of_measurement": "apples"},
 }
 
@@ -194,6 +193,15 @@ async def test_missing_price_skips_the_interval(
     assert caplog.text.count("No spot price") == 1
 
 
+async def test_a_watt_hour_meter_is_read_in_kwh(hass, mock_entry, monkeypatch) -> None:
+    coordinator = make_coordinator(hass, mock_entry, monkeypatch, meter="watt_hours")
+
+    await poll(coordinator, monkeypatch, T0 + timedelta(minutes=1), 1000)
+    await poll(coordinator, monkeypatch, T0 + HOUR + timedelta(minutes=1), 1500)
+
+    assert coordinator.data.periods[PERIOD_CURRENT_MONTH].kwh == pytest.approx(0.5)
+
+
 async def test_meter_reset_counts_from_zero(hass, mock_entry, monkeypatch) -> None:
     coordinator = make_coordinator(hass, mock_entry, monkeypatch)
 
@@ -217,51 +225,6 @@ async def test_late_poll_finalizes_every_interval_that_ended(
     assert month.intervals == 3
     assert month.kwh == 7.0
     assert month.end == T0 + 2 * HOUR
-
-
-async def test_power_reading_applies_until_the_next_reading(
-    hass, mock_entry, monkeypatch
-) -> None:
-    """A power reading covers the time from its own poll to the next poll, and up to the interval end."""
-    coordinator = make_coordinator(hass, mock_entry, monkeypatch, meter="power")
-
-    await poll(coordinator, monkeypatch, T0 + timedelta(minutes=1), 0)
-    await poll(coordinator, monkeypatch, T0 + timedelta(minutes=31), 2000)
-    await poll(coordinator, monkeypatch, T0 + HOUR + timedelta(minutes=1), 500)
-    month = coordinator.data.periods[PERIOD_CURRENT_MONTH]
-    assert month.intervals == 1
-    assert month.kwh == pytest.approx(1.0)  # 2000 W for the second half hour
-
-    await poll(coordinator, monkeypatch, T0 + 2 * HOUR + timedelta(minutes=1), 500)
-    month = coordinator.data.periods[PERIOD_CURRENT_MONTH]
-    assert month.intervals == 2
-    assert month.kwh == pytest.approx(1.5)  # 500 W over the whole second hour
-
-
-async def test_power_sensor_in_kilowatts_and_unknown_samples(
-    hass, mock_entry, monkeypatch
-) -> None:
-    coordinator = make_coordinator(hass, mock_entry, monkeypatch, meter="power_kW")
-
-    await poll(coordinator, monkeypatch, T0 + timedelta(minutes=1), 2)
-    await poll(coordinator, monkeypatch, T0 + timedelta(minutes=31), "unknown")
-    await poll(coordinator, monkeypatch, T0 + HOUR + timedelta(minutes=1), 2)
-
-    # 2 kW for half an hour; the unknown half hour adds nothing
-    assert coordinator.data.periods[PERIOD_CURRENT_MONTH].kwh == pytest.approx(1.0)
-    await poll(coordinator, monkeypatch, T0 + 2 * HOUR + timedelta(minutes=1), 2)
-    assert coordinator.data.periods[PERIOD_CURRENT_MONTH].kwh == pytest.approx(3.0)
-
-
-async def test_power_sensor_without_any_reading_skips_the_interval(
-    hass, mock_entry, monkeypatch
-) -> None:
-    coordinator = make_coordinator(hass, mock_entry, monkeypatch, meter="power")
-
-    await poll(coordinator, monkeypatch, T0 + timedelta(minutes=1), "unavailable")
-    await poll(coordinator, monkeypatch, T0 + HOUR + timedelta(minutes=1), 100)
-
-    assert coordinator.data.periods[PERIOD_CURRENT_MONTH].intervals == 0
 
 
 async def test_unsupported_consumption_sensor_is_skipped_with_one_warning(
@@ -596,9 +559,9 @@ async def test_setup_logs_what_it_detected(
 ) -> None:
     """The INFO line names the sensor, its kind, the price source and the poll interval."""
     caplog.set_level(logging.INFO, logger=LOGGER)
-    make_coordinator(hass, mock_entry, monkeypatch, meter="power")
+    make_coordinator(hass, mock_entry, monkeypatch, meter="watt_hours")
 
-    assert "detected as power" in caplog.text
+    assert "detected as energy" in caplog.text
     assert "sahkotin" in caplog.text
 
 

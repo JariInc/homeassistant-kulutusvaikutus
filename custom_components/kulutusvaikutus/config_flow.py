@@ -34,7 +34,7 @@ from .const import (
     SPOT_SOURCE_SENSOR,
     UPDATE_INTERVALS,
 )
-from .coordinator import KulutusvaikutusConfigEntry
+from .coordinator import KulutusvaikutusConfigEntry, energy_scale
 
 _DATA_KEYS = (CONF_SPOT_SOURCE, CONF_SPOT_ENTITY_ID, CONF_CONSUMPTION_ENTITY_ID)
 _OPTION_KEYS = (
@@ -179,6 +179,10 @@ class KulutusvaikutusConfigFlow(ConfigFlow, domain=DOMAIN):
                         continue
                     if (error := _entity_error(self.hass, entity_id)) is not None:
                         errors[key] = error
+                    elif key == CONF_CONSUMPTION_ENTITY_ID and (
+                        energy_scale(self.hass, entity_id) is None
+                    ):
+                        errors[key] = "consumption_not_energy"
             if not errors:
                 errors = _settings_error(user_input)
             if not errors:

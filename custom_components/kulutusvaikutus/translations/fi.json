@@ -7,7 +7,7 @@
         "data": {
           "spot_source": "Pörssihinnan lähde",
           "spot_entity_id": "Pörssihintasensori (vain kun lähteenä on sensori, €/kWh)",
-          "consumption_entity_id": "Kulutussensori (kWh tai W/kW)",
+          "consumption_entity_id": "Kulutussensori (energia, kWh tai Wh)",
           "resolution": "Hinnan tarkkuus",
           "vat": "Hinnat sisältävät ALV:n",
           "additional_periods": "Lisäjaksot",
@@ -21,7 +21,8 @@
       "entity_not_numeric": "Entiteetin tila ei ole numeerinen",
       "spot_entity_required": "Valitse pörssihintasensori, kun lähteenä on sensori",
       "tracking_not_additional": "Vertailujakson on oltava kuluva kuukausi tai jokin valituista lisäjaksoista",
-      "interval_too_long": "Päivitysväli saa olla enintään hintajakson pituinen (varttihinnoilla enintään 15 minuuttia)"
+      "interval_too_long": "Päivitysväli saa olla enintään hintajakson pituinen (varttihinnoilla enintään 15 minuuttia)",
+      "consumption_not_energy": "Valitse energiasensori (kWh tai Wh)"
     }
   },
   "selector": {

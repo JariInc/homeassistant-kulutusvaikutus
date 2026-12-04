@@ -35,12 +35,12 @@ async def async_setup_entry(
 def _require_usable_sensors(
     hass: HomeAssistant, entry: KulutusvaikutusConfigEntry
 ) -> None:
-    """Report the entry as not ready until the consumption sensor is an energy or power sensor."""
+    """Report the entry as not ready until the consumption sensor is an energy sensor."""
     entity_id = str(entry.data[CONF_CONSUMPTION_ENTITY_ID])
     kind = ConsumptionTracker(hass, entity_id).kind
     if kind is None:
         raise ConfigEntryNotReady(
-            f"Waiting for {entity_id} to be an energy (kWh) or power (W, kW) sensor"
+            f"Waiting for {entity_id} to be an energy (kWh or Wh) sensor"
         )
 
 

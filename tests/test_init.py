@@ -103,7 +103,7 @@ async def test_setup_waits_for_a_usable_consumption_sensor(
     assert mock_entry.state is ConfigEntryState.SETUP_RETRY
     assert (
         mock_entry.reason
-        == "Waiting for sensor.meter to be an energy (kWh) or power (W, kW) sensor"
+        == "Waiting for sensor.meter to be an energy (kWh or Wh) sensor"
     )
 
     await hass.config_entries.async_remove(mock_entry.entry_id)

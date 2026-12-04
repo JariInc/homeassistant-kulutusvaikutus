@@ -7,7 +7,7 @@
         "data": {
           "spot_source": "Spot price source",
           "spot_entity_id": "Spot price sensor (only for the sensor source, €/kWh)",
-          "consumption_entity_id": "Consumption sensor (kWh or kW)",
+          "consumption_entity_id": "Consumption sensor (energy, kWh or Wh)",
           "resolution": "Price resolution",
           "vat": "Prices include VAT",
           "additional_periods": "Additional periods",
@@ -21,7 +21,8 @@
       "entity_not_numeric": "The entity state is not a number",
       "spot_entity_required": "Choose a spot price sensor for the sensor source",
       "tracking_not_additional": "The tracking period must be the current month or one of the additional periods",
-      "interval_too_long": "The update interval must not be longer than the price interval (15 minutes for 15-minute prices)"
+      "interval_too_long": "The update interval must not be longer than the price interval (15 minutes for 15-minute prices)",
+      "consumption_not_energy": "Choose an energy sensor (kWh or Wh)"
     }
   },
   "selector": {

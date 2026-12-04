@@ -7,7 +7,7 @@ result set for all entities.
 
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from datetime import UTC, date, datetime, timedelta
+from datetime import date, datetime, timedelta
 import logging
 from typing import TypedDict
 from zoneinfo import ZoneInfo
@@ -112,28 +112,22 @@ class _StoredSums(TypedDict):
 
 
 class ConsumptionTracker:
-    """Consumption of one interval from a sensor.
+    """Consumption of one interval from a cumulative energy sensor.
 
-    An energy sensor (kWh meter) gives the difference of two readings taken at the
-    interval boundaries; a power sensor is integrated over the polls within the interval.
+    The meter gives the difference of two readings taken at the interval boundaries.
     """
 
     def __init__(self, hass: HomeAssistant, entity_id: str) -> None:
-        """Detect the sensor kind from the entity registry or the state attributes."""
+        """Detect the sensor type from the entity registry or the state attributes."""
         self._hass = hass
         self._entity_id = entity_id
-        self._kind, self._scale = _detect_sensor(hass, entity_id)
+        self._scale = energy_scale(hass, entity_id)
         self._start_reading: float | None = None
-        self._power_kwh = 0.0
-        self._previous_sample = datetime.min.replace(tzinfo=UTC)
-        self._sampled = False
-        self._ever_sampled = False
-        self._last_power = 0.0
 
     @property
     def kind(self) -> str | None:
-        """'energy', 'power' or None while the sensor is not an energy or power sensor."""
-        return self._kind
+        """'energy', or None while the sensor is not an energy sensor."""
+        return "energy" if self._scale is not None else None
 
     @property
     def entity_id(self) -> str:
@@ -148,68 +142,33 @@ class ConsumptionTracker:
 
     @property
     def reading(self) -> float | None:
-        """The latest numeric reading in kWh terms, None when it is not usable."""
+        """The latest numeric reading in kWh, None when it is not usable."""
         return self._reading()
 
-    def begin(self, now: datetime) -> None:
+    def begin(self) -> None:
         """Start a new interval at this poll."""
-        if self._kind is None:  # the sensor may have been unavailable at setup
-            self._kind, self._scale = _detect_sensor(self._hass, self._entity_id)
-        if self._kind == "energy":
-            self._start_reading = self._reading()
-        elif self._kind == "power":
-            self._power_kwh = 0.0
-            self._sampled = False  # whether the latest reading was usable
-            self._ever_sampled = False
-            self._previous_sample = now
+        if self._scale is None:  # the sensor may have been unavailable at setup
+            self._scale = energy_scale(self._hass, self._entity_id)
+        self._start_reading = self._reading()
 
-    def sample(self, now: datetime) -> None:
-        """Account for a power reading: it applies from the previous poll until this one."""
-        if self._kind != "power":
-            return
-        power = self._reading()
-        if self._sampled:
-            self._power_kwh += (
-                self._last_power * (now - self._previous_sample).total_seconds() / 3600
-            )
-        self._previous_sample = now
-        self._sampled = power is not None
-        self._ever_sampled = self._ever_sampled or power is not None
-        if power is not None:
-            self._last_power = power
-
-    def take(self, now: datetime) -> float | None:
+    def take(self) -> float | None:
         """Consumption of the interval that just ended; None when it could not be measured."""
-        if self._kind == "energy":
-            reading = self._reading()
-            if reading is None or self._start_reading is None:
-                return None
-            return (
-                reading
-                if reading < self._start_reading
-                else reading - self._start_reading
-            )
-        if self._kind == "power":
-            if not self._ever_sampled:
-                return None
-            if self._sampled:
-                self._power_kwh += (
-                    self._last_power
-                    * (now - self._previous_sample).total_seconds()
-                    / 3600
-                )
-            return (
-                self._power_kwh
-            )  # what was measured before an unknown reading still counts
-        return None
+        reading = self._reading()
+        if reading is None or self._start_reading is None:
+            return None
+        return (
+            reading if reading < self._start_reading else reading - self._start_reading
+        )
 
     def _reading(self) -> float | None:
         value = numeric_state(self._hass.states.get(self._entity_id))
-        return None if value is None else value * self._scale
+        if value is None or self._scale is None:
+            return None
+        return value * self._scale
 
 
-def _detect_sensor(hass: HomeAssistant, entity_id: str) -> tuple[str | None, float]:
-    """(kind, kWh per sensor unit) for an energy or a power sensor; (None, 1) otherwise."""
+def energy_scale(hass: HomeAssistant, entity_id: str) -> float | None:
+    """Conversion for an energy sensor: kWh per sensor unit (1 for kWh, 0.001 for Wh); None for others."""
     known = er.async_get(hass).async_get(entity_id)
     state = hass.states.get(entity_id)
     attributes = state.attributes if state is not None else {}
@@ -220,10 +179,8 @@ def _detect_sensor(hass: HomeAssistant, entity_id: str) -> tuple[str | None, flo
         "unit_of_measurement"
     )
     if device_class == SensorDeviceClass.ENERGY or unit in ("kWh", "Wh"):
-        return "energy", 0.001 if unit == "Wh" else 1.0
-    if device_class == SensorDeviceClass.POWER or unit in ("W", "kW"):
-        return "power", 1.0 if unit == "kW" else 0.001
-    return None, 1.0
+        return 0.001 if unit == "Wh" else 1.0
+    return None
 
 
 class KulutusvaikutusCoordinator(DataUpdateCoordinator[KulutusvaikutusData]):
@@ -329,8 +286,7 @@ class KulutusvaikutusCoordinator(DataUpdateCoordinator[KulutusvaikutusData]):
             if self._pending is not None:
                 await self._async_finish(self._pending, current, now)
             self._pending = current
-            self._consumption.begin(now)
-        self._consumption.sample(now)
+            self._consumption.begin()
         if self._consumption.reading is None:
             self._warn_once(
                 "not_numeric",
@@ -364,7 +320,7 @@ class KulutusvaikutusCoordinator(DataUpdateCoordinator[KulutusvaikutusData]):
         """Fold one row per interval in [first, end); a row without a price or a reading is skipped."""
         interval = first
         while interval < end:
-            kwh = self._consumption.take(now)
+            kwh = self._consumption.take()
             price = await self._source.async_price(interval)
             if kwh is None:
                 self._warn_once(
@@ -379,7 +335,7 @@ class KulutusvaikutusCoordinator(DataUpdateCoordinator[KulutusvaikutusData]):
             else:
                 self._fold(PriceRow(interval, price, kwh))
             interval += self._interval
-            self._consumption.begin(now)
+            self._consumption.begin()
 
     def _fold(self, row: PriceRow) -> None:
         day = day_key(row.timestamp)

@@ -47,14 +47,14 @@ Exit: installable in HA dev, config flow completes, sensors show values against 
 Files:
 - `prices.py`: sahkotin.fi client (public GET, no key; endpoint, flags, units and quirks in `ARCHITECTURE.md` §6) — fetch **all available data** per range, interval-aligned to `Europe/Helsinki`. User-sensor mode reads numeric state (€/kWh). Exponential backoff capped 15 min (fake-clock tested). Tomorrow fetch after 15:00 EET via `async_track_utc_time_change`.
 - Cache: HA `Store` (`.storage/`, versioned `TypedDict`) persisting cached price rows + aggregated sums (not full recorder history). Serve stale on failure; `unknown` only when no row for "now". Incremental fetch (missing ranges only).
-- Consumption resolver: energy sensor primary (`device_class: energy`, delta math), power sensor fallback (`W`/`kW` × dt). Auto-detect via `device_class`.
+- Consumption resolver: a cumulative energy sensor (`device_class: energy`, kWh/Wh delta math; removed the fallback in issue #5). Auto-detect via `device_class`/unit.
 - `tests/test_prices.py` (mock `aiohttp`, fake clock) + coordinator integration tests (invalid/`unknown` states, DST boundaries).
 
 Exit: 100% coverage on `prices.py`/`coordinator.py`; backoff path covered; no recorder writes; Pi-friendly (no full re-scan).
 
 ## Phase 4 — Lifecycle hardening (1–2 days)
 
-**Status: done 2026-12-03** (86 tests, 100 % coverage; cold-start restore is a test). Decisions taken with the maintainer: period sums are kept per Helsinki day in the `Store` (≤ 62 day records) and the windows are day-aligned (today plus N−1 days); the previous month's figures are attributes on the current-month sensors; setup reports `ConfigEntryNotReady` until the consumption sensor is an energy or power sensor. Still open: the 24 h soak test on a Raspberry Pi.
+**Status: done 2026-12-03** (86 tests, 100 % coverage; cold-start restore is a test). Decisions taken with the maintainer: period sums are kept per Helsinki day in the `Store` (≤ 62 day records) and the windows are day-aligned (today plus N−1 days); the previous month's figures are attributes on the current-month sensors; setup reports `ConfigEntryNotReady` until the consumption sensor is an energy sensor. Still open: the 24 h soak test on a Raspberry Pi.
 
 - Month rollover (archive + reset aggregators), DST handling via `zoneinfo`, rehydration of sums from `Store` on restart.
 - Startup error budget: `UpdateFailed` only when no data at all; log-once per failure; unavailable → coordinator unavailable.

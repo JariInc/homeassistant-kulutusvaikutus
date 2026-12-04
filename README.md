@@ -1,6 +1,6 @@
 # Kulutusvaikutus – Home Assistant -integraatio
 
-**English summary.** This custom integration for Home Assistant calculates the Finnish electricity-contract *kulutusvaikutus* in real time: the billing month's consumption-weighted average spot price minus the simple average spot price, in €/kWh, signed as on the bill (negative = credit). It reads spot prices from sahkotin.fi (or your own price sensor) and consumption from an energy or power sensor, exposes the figures per billing month and for day-aligned windows (7/14/30/60 days) as sensors, and provides a "cheap electricity now" indicator. Install it through HACS as a custom repository (category *Integration*), select your price source and consumption sensor, and compare the values with your electricity bill. Requires Home Assistant 2026.12 or newer. The rest of this document is in Finnish.
+**English summary.** This custom integration for Home Assistant calculates the Finnish electricity-contract *kulutusvaikutus* in real time: the billing month's consumption-weighted average spot price minus the simple average spot price, in €/kWh, signed as on the bill (negative = credit). It reads spot prices from sahkotin.fi (or your own price sensor) and consumption from an energy sensor, exposes the figures per billing month and for day-aligned windows (7/14/30/60 days) as sensors, and provides a "cheap electricity now" indicator. Install it through HACS as a custom repository (category *Integration*), select your price source and consumption sensor, and compare the values with your electricity bill. Requires Home Assistant 2026.12 or newer. The rest of this document is in Finnish.
 
 ## Mikä tämä on
 
@@ -28,7 +28,7 @@ Avaa *Asetukset → Laitteet ja palvelut → Lisää integraatio* ja hae *Kulutu
 |---|---|---|
 | Pörssihinnan lähde | `sahkotin.fi` (maksuton rajapinta ei-kaupalliseen käyttöön, Nord Pool -hinnat) tai oma Home Assistant -sensori (`€/kWh`) | `sahkotin.fi` |
 | Pörssihintasensori | Oma hintasensori (`€/kWh`); pakollinen, kun lähteeksi on valittu sensori | – |
-| Kulutussensori | Kumulatiivinen energiamittari (`kWh` / `Wh`, `device_class: energy`) tai tehosensori (`W` / `kW`, `device_class: power`) | – |
+| Kulutussensori | Kumulatiivinen energiamittari (`kWh` / `Wh`, `device_class: energy`); muu sensori hylätään jo asennuslomakkeella | – |
 | Hinnan tarkkuus | Tuntihinta tai varttihinta (15 min) | Tuntihinta |
 | Hinnat sisältävät ALV:n | Lisää `sahkotin.fi`-hintoihin 25,5 %:n arvonlisäveron, jolloin luvut vastaavat kuluttajan sähkölaskua | Kyllä |
 | Lisäjaksot | Kuluvan kuukauden lisäksi luotavat tarkastelujaksot (7 / 14 / 30 / 60 päivää) | 30 päivää |
@@ -57,7 +57,7 @@ Lisäattribuutit:
 
 ## Laskentaperiaatteet
 
-- **Jaksotus:** kun tunti- tai varttijakso päättyy, sen hinta ja kulutus summataan kyseisen vuorokauden lukuihin. Energiamittarilla kulutus saadaan jakson loppu- ja alkulukeman erotuksesta; tehosensorilla tehoa integroidaan mittausvälien yli (`teho × aika`).
+- **Jaksotus:** kun tunti- tai varttijakso päättyy, sen hinta ja kulutus summataan kyseisen vuorokauden lukuihin. Kulutus saadaan energiamittarin jakson loppu- ja alkulukeman erotuksesta.
 - **Tallennus ja uudelleenkäynnistys:** päiväkohtaiset summat tallennetaan Home Assistantin omaan tallennustilaan (`.storage`), joten laskenta jatkuu uudelleenkäynnistyksen jälkeen siitä, mihin se jäi.
 - **Ei takautuvaa täydennystä:** uudessa asennuksessa laskenta alkaa käyttöönottohetkestä – kuluvan kuukauden aiempia päiviä ei haeta takautuvasti Home Assistantin historiasta (`recorder`) tai tilastoista.
 - **Aikavyöhyke ja kesäaika:** kuukausirajat ja hintajaksot määräytyvät Suomen ajan (`Europe/Helsinki`) mukaan. Kellonsiirtopäivinä vuorokaudessa on 23 tai 25 tuntia.
@@ -67,7 +67,7 @@ Lisäattribuutit:
 ## Vianmääritys
 
 - **Anturin tila on `unknown`:** yhtään täyttä hintajaksoa ei ole vielä päättynyt käyttöönoton jälkeen, jaksolle ei ole kertynyt kulutusta, kulutussensorin tila ei ole numeerinen tai pörssihintaa ei ole saatu. Lokiin kirjataan syystä yksi varoitus.
-- **Integraatio odottaa alustusta (*setup retry*):** valittua kulutussensoria ei vielä löydy tai sitä ei tunnisteta energia- (`kWh`, `Wh`) eikä tehosensoriksi (`W`, `kW`). Home Assistant yrittää alustusta automaattisesti uudelleen, kun sensori tulee käyttöön.
+- **Integraatio odottaa alustusta (*setup retry*):** valittua kulutussensoria ei vielä löydy tai sitä ei tunnisteta energiamittariksi (`kWh`, `Wh`). Home Assistant yrittää alustusta automaattisesti uudelleen, kun sensori tulee käyttöön.
 - **Lukemat poikkeavat sähkölaskusta:** tarkista ALV-asetus ja huomioi, että omaa hintasensoria käytettäessä sen arvo luetaan sellaisenaan (`€/kWh`) ilman ALV-muunnosta. Jos integraatio on otettu käyttöön kesken kuukauden, luvut vastaavat sähkölaskua vasta seuraavasta täydestä kalenterikuukaudesta alkaen.
 
 ### Lokitus

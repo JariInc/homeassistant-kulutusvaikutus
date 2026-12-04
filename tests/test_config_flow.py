@@ -19,6 +19,8 @@ from custom_components.kulutusvaikutus.const import (
 )
 from tests.conftest import MOCK_OPTIONS
 
+ENERGY = {"unit_of_measurement": "kWh", "device_class": "energy"}
+
 USER_INPUT = {
     CONF_SPOT_SOURCE: SPOT_SOURCE_SAHKOTIN,
     CONF_CONSUMPTION_ENTITY_ID: "sensor.meter",
@@ -27,7 +29,7 @@ USER_INPUT = {
 
 
 async def test_form_creates_entry(hass) -> None:
-    hass.states.async_set("sensor.meter", "1234.5")
+    hass.states.async_set("sensor.meter", "1234.5", ENERGY)
     result = await hass.config_entries.flow.async_init(
         DOMAIN, context={"source": config_entries.SOURCE_USER}
     )
@@ -50,7 +52,7 @@ async def test_form_creates_entry(hass) -> None:
 
 
 async def test_sensor_source_needs_a_spot_sensor(hass) -> None:
-    hass.states.async_set("sensor.meter", "1234.5")
+    hass.states.async_set("sensor.meter", "1234.5", ENERGY)
     result = await hass.config_entries.flow.async_init(
         DOMAIN, context={"source": config_entries.SOURCE_USER}
     )
@@ -64,7 +66,7 @@ async def test_sensor_source_needs_a_spot_sensor(hass) -> None:
 
 
 async def test_sensor_source_with_spot_sensor(hass) -> None:
-    hass.states.async_set("sensor.meter", "1234.5")
+    hass.states.async_set("sensor.meter", "1234.5", ENERGY)
     hass.states.async_set("sensor.spot", "0.05")
     result = await hass.config_entries.flow.async_init(
         DOMAIN, context={"source": config_entries.SOURCE_USER}
@@ -84,7 +86,7 @@ async def test_sensor_source_with_spot_sensor(hass) -> None:
 
 
 async def test_entities_must_exist_and_be_numeric(hass) -> None:
-    hass.states.async_set("sensor.meter", "unknown")
+    hass.states.async_set("sensor.meter", "unknown", ENERGY)
     result = await hass.config_entries.flow.async_init(
         DOMAIN, context={"source": config_entries.SOURCE_USER}
     )
@@ -100,7 +102,7 @@ async def test_entities_must_exist_and_be_numeric(hass) -> None:
 
 
 async def test_tracking_period_must_be_a_configured_period(hass) -> None:
-    hass.states.async_set("sensor.meter", "1")
+    hass.states.async_set("sensor.meter", "1", ENERGY)
     result = await hass.config_entries.flow.async_init(
         DOMAIN, context={"source": config_entries.SOURCE_USER}
     )
@@ -151,7 +153,7 @@ async def test_options_flow_rejects_unconfigured_tracking_period(
 
 
 async def test_poll_may_not_be_slower_than_15_minute_prices(hass, mock_entry) -> None:
-    hass.states.async_set("sensor.meter", "1")
+    hass.states.async_set("sensor.meter", "1", ENERGY)
     result = await hass.config_entries.flow.async_init(
         DOMAIN, context={"source": config_entries.SOURCE_USER}
     )
@@ -162,3 +164,33 @@ async def test_poll_may_not_be_slower_than_15_minute_prices(hass, mock_entry) ->
     )
 
     assert result["errors"] == {CONF_UPDATE_INTERVAL: "interval_too_long"}
+
+
+async def test_consumption_sensor_must_be_an_energy_sensor(hass) -> None:
+    """A numeric sensor of another kind is refused in the flow, not by a setup retry loop."""
+    hass.states.async_set("sensor.meter", "1", {"unit_of_measurement": "apples"})
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": config_entries.SOURCE_USER}
+    )
+
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], USER_INPUT
+    )
+
+    assert result["type"] is FlowResultType.FORM
+    assert result["errors"] == {CONF_CONSUMPTION_ENTITY_ID: "consumption_not_energy"}
+
+
+async def test_a_watt_hour_meter_is_accepted(hass) -> None:
+    hass.states.async_set(
+        "sensor.meter", "1000", {"unit_of_measurement": "Wh", "device_class": "energy"}
+    )
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": config_entries.SOURCE_USER}
+    )
+
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], USER_INPUT
+    )
+
+    assert result["type"] is FlowResultType.CREATE_ENTRY

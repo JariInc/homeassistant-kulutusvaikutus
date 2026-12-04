@@ -96,6 +96,7 @@ docker run --rm --security-opt label=disable -v "$PWD:/github/workspace" ghcr.io
 
 - Do not add dependencies lightly: prefer HA built-ins and stdlib. Justify any new dep.
 - Do not change the public sensor names/units without a migration note.
+- When a piece of functionality is removed, delete it completely: no dead code, branches, config keys, translation strings, tests or docs may mention it afterwards (`grep -rni` the feature's name across `custom_components/`, `tests/`, `README.md`, `ARCHITECTURE.md` and `IMPLEMENTATION.md`), and revise the matching `ARCHITECTURE.md` §11 decision instead of leaving the old one standing.
 - Do not do file or network I/O in `calculation.py`.
 - When a requirement in the summary above is ambiguous, implement the confirmed decision from `ARCHITECTURE.md` §11 (or the simplest HA-idiomatic option if none applies), and note the assumption in the PR.
 - No separate project-spec file exists; `AGENTS.md` + `ARCHITECTURE.md` together are the complete spec. Do not add or expect one.

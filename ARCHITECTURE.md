@@ -96,11 +96,10 @@ Attributes: period start/end, resolution, price source, last-fetch time. State s
 2. **Spot price** resolved:
    - If source = user sensor: read `sensor.*` state (numeric €/kWh) + entity attributes for day-ahead rows if present.
    - If source = sahkotin.fi: serve from cache; refill missing ranges (see §6).
-3. **Consumption** of the interval that just ended (energy sensor primary, power sensor fallback — see §11.2):
-   - Energy sensor (cumulative kWh, `device_class: energy`): delta = `reading at the interval boundary − reading at the previous boundary`; a reading below the previous one means the meter reset and counts from zero.
-   - Power sensor (W/kW, `device_class: power`): each reading applies from its own poll until the next one, closed at the interval boundary with the last known power.
-   - Auto-detect by `device_class`/`unit_of_measurement` (entity registry, then state attributes), re-detected on every interval start while the kind is unknown. A sensor of neither kind, or an interval without a usable reading, is skipped with one warning, never a crash.
-4. The first poll of a new interval only opens it (records the reading, starts the power sum). Every later poll finalizes each interval that has ended since the previous poll: price (sahkotin.fi cache, or the user sensor's latest sample taken inside that interval) and kWh become one `PriceRow {interval_start, price_€/kWh, kWh}` that is folded into the `calculation.py` aggregators (running sums per period, no full re-scan). Zero consumption still yields a row, because every interval belongs to the simple average.
+3. **Consumption** of the interval that just ended, from a cumulative energy meter (see §11.2):
+   - Energy sensor (cumulative `kWh` or `Wh`, `device_class: energy`): delta = `reading at the interval boundary − reading at the previous boundary`; a reading below the previous one means the meter reset and counts from zero.
+   - Auto-detect by `device_class`/`unit_of_measurement` (entity registry, then state attributes), re-detected on every interval start while the sensor is not usable. A sensor of another kind, or an interval without a usable reading, is skipped with one warning, never a crash.
+4. The first poll of a new interval only opens it (records the reading). Every later poll finalizes each interval that has ended since the previous poll: price (sahkotin.fi cache, or the user sensor's latest sample taken inside that interval) and kWh become one `PriceRow {interval_start, price_€/kWh, kWh}` that is folded into the `calculation.py` aggregators (running sums per period, no full re-scan). Zero consumption still yields a row, because every interval belongs to the simple average.
 5. Coordinator writes results; all sensors update via `CoordinatorEntity`.
 
 No backfill: the billing month counts from the first poll after setup or restart (§11.10).
@@ -140,7 +139,7 @@ Source and entities live in `entry.data`; everything below lives in `entry.optio
 |-----|------|---------|
 | `spot_source` (data) | enum: `sahkotin` / `sensor` | `sahkotin` |
 | `spot_entity_id` (data) | entity selector (`sensor.*`) | — (required if source = sensor) |
-| `consumption_entity_id` (data) | entity selector (`sensor.*`) | — (required; auto-detect energy/power in Phase 3) |
+| `consumption_entity_id` (data) | entity selector (`sensor.*`) of an energy sensor | — (required; the flow rejects a sensor that is not an energy sensor) |
 | `resolution` | enum: `hourly` / `15min` | `hourly` |
 | `vat` | boolean: prices incl. 25.5 % VAT | `true` (matches the bill) |
 | `additional_periods` | multi-select of period ids (`7d`, `14d`, `30d`, `60d`) | `["30d"]` |
@@ -163,7 +162,7 @@ Validation happens in the flow (entity exists, sensor is numeric, tracking perio
 - The update interval may not exceed the price interval (15-minute prices need a poll every 15 minutes or less); the config flow rejects the combination.
 - Month rollover at 00:00 Helsinki time needs no reset: the current month is recomputed from the day records by month, and the previous month's days are retained as the archive (`previous_month`, `previous_month_effect`, `previous_month_weighted_average_price`, `previous_month_kwh` on the current-month sensors).
 - The current price is read from the price source for the interval being sampled, so the cheap-electricity sensors work right after a restart.
-- Setup raises `ConfigEntryNotReady` until the consumption sensor is an energy or power sensor; Home Assistant retries with growing intervals.
+- Setup raises `ConfigEntryNotReady` until the consumption sensor is an energy sensor; Home Assistant retries with growing intervals.
 - DST: interval boundaries start from HA's local midnight (`Europe/Helsinki` via `zoneinfo`), not UTC arithmetic. Keep row timestamps themselves as **UTC-aware instants**: Python compares the two instants of the fall-back hour as equal when they carry a Helsinki tzinfo, so local-aware datetimes must never be dict keys or equality operands.
 
 ## 10. Testing & CI
@@ -176,7 +175,7 @@ Validation happens in the flow (entity exists, sensor is numeric, tracking perio
 ## 11. Decisions (confirmed)
 
 1. **Cheap-electricity entity type: `binary_sensor`** (read-only on/off). `switch` rejected — no control semantics needed.
-2. **Consumption: energy sensor primary.** Auto-detect via `device_class`; power sensor (`W`/`kW`) supported as fallback via `power × dt` integration (integration error accepted).
+2. **Consumption: an energy sensor only** (issue #5, 2026-12-04). Auto-detected via `device_class`/unit (`kWh`, `Wh`); the config flow rejects any other sensor, so the only way kWh enters the math is a meter's own readings.
 3. **Naming: English entity ids** (`consumption_effect`, `weighted_average_price`, `cheap_electricity`, `cheap_electricity_ratio`) with Finnish friendly names via translations.
 4. **Cache: `Store` JSON** in `.storage/` (versioned `TypedDict`). Recorder statistics rejected.
 5. **sahkotin.fi: no API key; tomorrow fetch after 15:00 EET** daily. Replaces api.spot-hinta.fi, which stopped answering every endpoint in December 2026.
@@ -187,5 +186,5 @@ Validation happens in the flow (entity exists, sensor is numeric, tracking perio
 10. **No backfill:** a fresh install counts from its first poll; nothing is read from the recorder or statistics. A restart restores the integration's own persisted day sums (§11.11). Confirmed 2026-12-03.
 11. **Daily sums, day-aligned windows:** periods are sums of Helsinki-day records persisted in the `Store`; a window of N days covers today and the N−1 days before it. Confirmed 2026-12-03.
 12. **Previous month as attributes** on the current-month sensors, not as extra sensors. Confirmed 2026-12-03.
-13. **`ConfigEntryNotReady` until the consumption sensor is usable** (energy or power sensor). Confirmed 2026-12-03.
+13. **`ConfigEntryNotReady` until the consumption sensor is usable** (an energy sensor). Confirmed 2026-12-03.
 14. **Sign follows the bill:** `kulutusvaikutus = weighted_average − average`, so a saving is negative, as on the bill (issue #1; reverses the original definition). Confirmed 2026-12-03.
