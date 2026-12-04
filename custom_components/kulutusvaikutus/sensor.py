@@ -5,7 +5,7 @@ cheap-electricity ratio for the tracking period.
 """
 
 from collections.abc import Callable
-from typing import Any, override
+from typing import Any, NamedTuple, override
 
 from homeassistant.components.sensor import SensorEntity, SensorStateClass
 from homeassistant.core import HomeAssistant
@@ -16,7 +16,15 @@ from homeassistant.helpers.typing import StateType
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .calculation import month_key
-from .const import DOMAIN, PERIOD_CURRENT_MONTH, PERIOD_DAYS
+from .const import (
+    CONF_PRICE_UNIT,
+    DEFAULT_PRICE_UNIT,
+    DOMAIN,
+    PERIOD_CURRENT_MONTH,
+    PERIOD_DAYS,
+    PRICE_UNIT_CENT,
+    PRICE_UNIT_EUR,
+)
 from .coordinator import (
     KulutusvaikutusConfigEntry,
     KulutusvaikutusCoordinator,
@@ -24,7 +32,26 @@ from .coordinator import (
     PeriodResult,
 )
 
-_UNIT = "€/kWh"
+
+class _PriceUnit(NamedTuple):
+    """How a price is shown: unit, the factor from €/kWh and the display precision."""
+
+    unit: str
+    factor: float
+    precision: int
+
+
+_PRICE_UNITS = {
+    PRICE_UNIT_EUR: _PriceUnit("€/kWh", 1.0, 4),  # a hundredth of a cent
+    PRICE_UNIT_CENT: _PriceUnit("c/kWh", 100.0, 2),
+}
+
+
+def _price_unit(entry: KulutusvaikutusConfigEntry) -> _PriceUnit:
+    """The unit the entry's prices are shown in."""
+    return _PRICE_UNITS[entry.options.get(CONF_PRICE_UNIT, DEFAULT_PRICE_UNIT)]
+
+
 _SENSOR_KINDS = ("consumption_effect", "weighted_average_price")
 # The periods a user may turn off; the current day and month are always shown.
 _OPTIONAL_KEYS = {
@@ -36,7 +63,9 @@ def _device_info(entry: KulutusvaikutusConfigEntry) -> DeviceInfo:
     return DeviceInfo(identifiers={(DOMAIN, entry.entry_id)}, name="Kulutusvaikutus")
 
 
-def previous_month_attributes(previous: PeriodResult | None) -> dict[str, Any]:
+def previous_month_attributes(
+    previous: PeriodResult | None, prices: _PriceUnit
+) -> dict[str, Any]:
     """The archived figures of the month before the current one, ready to compare with the bill."""
     if previous is None:
         return {"previous_month": None}
@@ -44,17 +73,22 @@ def previous_month_attributes(previous: PeriodResult | None) -> dict[str, Any]:
         "previous_month": month_key(previous.start)
         if previous.start is not None
         else None,
-        "previous_month_effect": previous.effect,
-        "previous_month_weighted_average_price": previous.weighted_average,
+        "previous_month_effect": None
+        if previous.effect is None
+        else previous.effect * prices.factor,
+        "previous_month_weighted_average_price": None
+        if previous.weighted_average is None
+        else previous.weighted_average * prices.factor,
         "previous_month_kwh": previous.kwh,
     }
 
 
-def _common_attributes(data: KulutusvaikutusData) -> dict[str, Any]:
+def _common_attributes(data: KulutusvaikutusData, prices: _PriceUnit) -> dict[str, Any]:
     return {
         "resolution": data.resolution.value,
         "vat_included": data.vat,
         "price_source": data.price_source,
+        "price_unit": prices.unit,
         "last_update": data.updated.isoformat(),
     }
 
@@ -119,9 +153,7 @@ class KulutusvaikutusPeriodSensor(
     """Consumption effect or weighted average price of one billing period."""
 
     _attr_has_entity_name = True
-    _attr_native_unit_of_measurement = _UNIT
     _attr_state_class = SensorStateClass.MEASUREMENT
-    _attr_suggested_display_precision = 4  # a hundredth of a cent per kWh
     _attr_icon = "mdi:calculator-variant"
 
     def __init__(
@@ -135,6 +167,9 @@ class KulutusvaikutusPeriodSensor(
         super().__init__(coordinator)
         self._period = period
         self._value = value
+        self._prices = _price_unit(coordinator.entry)
+        self._attr_native_unit_of_measurement = self._prices.unit
+        self._attr_suggested_display_precision = self._prices.precision
         self._attr_translation_key = key
         self._attr_unique_id = f"{coordinator.entry.entry_id}-{key}"
         self._attr_device_info = _device_info(coordinator.entry)
@@ -143,7 +178,8 @@ class KulutusvaikutusPeriodSensor(
     @override
     def native_value(self) -> StateType:
         """The period's effect or weighted average, unknown until it has data."""
-        return self._value(self.coordinator.data.periods[self._period])
+        value = self._value(self.coordinator.data.periods[self._period])
+        return None if value is None else value * self._prices.factor
 
     @property
     @override
@@ -157,11 +193,13 @@ class KulutusvaikutusPeriodSensor(
             "period_end": result.end.isoformat() if result.end is not None else None,
             "period_kwh": result.kwh,
             "intervals": result.intervals,
-            **_common_attributes(self.coordinator.data),
+            **_common_attributes(self.coordinator.data, self._prices),
         }
         if self._period == PERIOD_CURRENT_MONTH:
             attributes.update(
-                previous_month_attributes(self.coordinator.data.previous_month)
+                previous_month_attributes(
+                    self.coordinator.data.previous_month, self._prices
+                )
             )
         return attributes
 
@@ -180,6 +218,7 @@ class KulutusvaikutusCheapRatioSensor(
     def __init__(self, coordinator: KulutusvaikutusCoordinator) -> None:
         """Track the tracking period's cheap ratio."""
         super().__init__(coordinator)
+        self._prices = _price_unit(coordinator.entry)
         self._attr_unique_id = f"{coordinator.entry.entry_id}-cheap_electricity_ratio"
         self._attr_device_info = _device_info(coordinator.entry)
 
@@ -194,10 +233,15 @@ class KulutusvaikutusCheapRatioSensor(
     def extra_state_attributes(self) -> dict[str, Any]:
         """What the ratio is computed from."""
         data = self.coordinator.data
+        weighted = self._tracking_weighted_average(data)
         return {
-            "current_price": data.current_price,
-            "weighted_average": self._tracking_weighted_average(data),
-            **_common_attributes(data),
+            "current_price": None
+            if data.current_price is None
+            else data.current_price * self._prices.factor,
+            "weighted_average": None
+            if weighted is None
+            else weighted * self._prices.factor,
+            **_common_attributes(data, self._prices),
         }
 
     @staticmethod

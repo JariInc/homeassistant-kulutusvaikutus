@@ -28,6 +28,13 @@ class Resolution(StrEnum):
 DEFAULT_RESOLUTION = Resolution.HOURLY
 DEFAULT_VAT = True
 
+# How the price sensors display their values; the math and the Store stay in €/kWh.
+CONF_PRICE_UNIT = "price_unit"
+PRICE_UNIT_EUR = "eur"
+PRICE_UNIT_CENT = "cent"
+PRICE_UNITS = (PRICE_UNIT_EUR, PRICE_UNIT_CENT)
+DEFAULT_PRICE_UNIT = PRICE_UNIT_EUR
+
 # Besides the price-period boundary, what refreshes the sensors: any meter change
 # (realtime), a change of at least the given kWh, or nothing at all (price_period).
 # The values double as translation keys, so they are lower case.

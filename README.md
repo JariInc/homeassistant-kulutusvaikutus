@@ -32,6 +32,7 @@ Avaa *Asetukset → Laitteet ja palvelut → Lisää integraatio* ja hae *Kulutu
 | Pörssihintasensori | Oma hintasensori (`€/kWh`); pakollinen, kun lähteeksi on valittu sensori | – |
 | Kulutussensori | Kumulatiivinen energiamittari (`kWh` / `Wh`, `device_class: energy`); muu sensori hylätään jo asennuslomakkeella | – |
 | Hinnan tarkkuus | Tuntihinta tai varttihinta (15 min) | Tuntihinta |
+| Hinnan yksikkö | Näyttääkö hintasensorit arvot euroina (`€/kWh`) vai sentteinä (`c/kWh`) kilowattitunnilta; sama yksikkö koskee myös anturien hintatietoja | `€/kWh` |
 | Hinnat sisältävät ALV:n | Lisää `sahkotin.fi`-hintoihin 25,5 %:n arvonlisäveron, jolloin luvut vastaavat kuluttajan sähkölaskua | Kyllä |
 | Lisäjaksot | Kuluvan kuukauden lisäksi luotavat tarkastelujaksot (7 / 14 / 30 / 60 päivää) | 30 päivää |
 | Halvan sähkön vertailujakso | Kuluva kuukausi tai jokin valituista lisäjaksoista | Kuluva kuukausi |
@@ -45,8 +46,8 @@ Entiteettitunnukset (`entity_id`) muodostetaan englanniksi, ja näyttönimet mä
 
 | Entiteetti | Kuvaus |
 |---|---|
-| `sensor.kulutusvaikutus_consumption_effect_<jakso>` | Jakson kulutusvaikutus (`€/kWh`); tila on `unknown`, kunnes jaksolla on kulutusta |
-| `sensor.kulutusvaikutus_weighted_average_price_<jakso>` | Jakson kulutuspainotettu keskihinta (`€/kWh`) |
+| `sensor.kulutusvaikutus_consumption_effect_<jakso>` | Jakson kulutusvaikutus (`€/kWh` tai `c/kWh`); tila on `unknown`, kunnes jaksolla on kulutusta |
+| `sensor.kulutusvaikutus_weighted_average_price_<jakso>` | Jakson kulutuspainotettu keskihinta (`€/kWh` tai `c/kWh`) |
 | `sensor.kulutusvaikutus_cheap_electricity_ratio` | Sähkön edullisuussuhde `0–1`: `0`, kun nykyhinta on vähintään vertailujakson keskihinnan verran, ja `1`, kun hinta alittaa keskihinnan vähintään sen itseisarvon verran (positiivisella keskihinnalla `≤ 0 €/kWh`) |
 | `binary_sensor.kulutusvaikutus_cheap_electricity` | Halpa sähkö: päällä (`on`), kun nykyhinta alittaa vertailujakson painotetun keskihinnan |
 
@@ -55,7 +56,7 @@ Entiteettitunnukset (`entity_id`) muodostetaan englanniksi, ja näyttönimet mä
 Lisäattribuutit:
 - **Jaksoanturit:** `period_start`, `period_end`, `period_kwh`, `intervals`, `resolution`, `vat_included`, `price_source`, `last_update`.
 - **Kuluvan kuukauden anturit:** yllä mainittujen lisäksi edellisen päättyneen kuukauden luvut sähkölaskun tarkistamista varten: `previous_month`, `previous_month_effect`, `previous_month_weighted_average_price`, `previous_month_kwh`.
-- **Halvan sähkön anturit:** `current_price`, `weighted_average` (sekä binäärianturilla `tracking_period`) ja yhteiset metatiedot.
+- **Halvan sähkön anturit:** `current_price`, `weighted_average` (sekä binäärianturilla `tracking_period`) ja yhteiset metatiedot, joihin kuuluu `price_unit`.
 
 ## Laskentaperiaatteet
 
