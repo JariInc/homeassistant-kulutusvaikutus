@@ -52,6 +52,11 @@ class PeriodAggregator:
     sum_price_kwh: float = 0.0
     sum_kwh: float = 0.0
     count: int = 0
+    # The row still running: `running` is the share of its interval that has elapsed, so its
+    # price joins the simple average gradually and a period turn is seamless; `partial` says a
+    # row is running even at its first instant, when that share is still 0.
+    running: float = 0.0
+    partial: bool = False
 
     def add(self, row: PriceRow) -> None:
         """Fold one interval into the running sums."""
@@ -61,11 +66,15 @@ class PeriodAggregator:
         self.count += 1
 
     @classmethod
-    def from_row(cls, row: PriceRow) -> PeriodAggregator:
-        """One aggregator holding a single row, e.g. the interval that is still running."""
-        aggregator = cls()
-        aggregator.add(row)
-        return aggregator
+    def from_row(cls, row: PriceRow, share: float) -> PeriodAggregator:
+        """The row that is still running: `share` of its interval has elapsed and its kWh is so far."""
+        return cls(
+            sum_price=row.price * share,
+            sum_price_kwh=row.price * row.kwh,
+            sum_kwh=row.kwh,
+            running=share,
+            partial=True,
+        )
 
     @classmethod
     def sum_of(cls, parts: Iterable[PeriodAggregator]) -> PeriodAggregator:
@@ -76,11 +85,19 @@ class PeriodAggregator:
             sum_price_kwh=sum(part.sum_price_kwh for part in parts),
             sum_kwh=sum(part.sum_kwh for part in parts),
             count=sum(part.count for part in parts),
+            running=sum(part.running for part in parts),
+            partial=any(part.partial for part in parts),
         )
 
+    @property
+    def intervals(self) -> int:
+        """Rows the period holds: the finished ones plus the one still running."""
+        return self.count + (1 if self.partial else 0)
+
     def simple_average(self) -> float | None:
-        """Mean of the interval prices; None for an empty period."""
-        return self.sum_price / self.count if self.count else None
+        """Mean of the interval prices, the running one for the elapsed share of it; None when empty."""
+        span = self.count + self.running
+        return self.sum_price / span if span else None
 
     def weighted_average(self) -> float | None:
         """Consumption-weighted mean price; None when the period used no electricity."""

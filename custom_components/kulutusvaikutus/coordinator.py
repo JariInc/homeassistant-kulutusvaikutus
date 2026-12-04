@@ -214,6 +214,7 @@ class KulutusvaikutusCoordinator(DataUpdateCoordinator[KulutusvaikutusData]):
         )
         self._pending: datetime | None = None
         self._partial: PriceRow | None = None
+        self._partial_share = 0.0
         self._trigger = TRIGGER_KWH[
             entry.options.get(CONF_UPDATE_TRIGGER, DEFAULT_UPDATE_TRIGGER)
         ]
@@ -380,11 +381,13 @@ class KulutusvaikutusCoordinator(DataUpdateCoordinator[KulutusvaikutusData]):
                 "Missing spot price for interval %s; the cheap-electricity sensors stay unknown",
                 current,
             )
+        kwh = self._consumption.take()
         self._partial = (
             PriceRow(current, price_now, kwh)
-            if price_now is not None and (kwh := self._consumption.take()) is not None
+            if price_now is not None and kwh is not None
             else None
         )
+        self._partial_share = (now - current) / self._interval
         self._refreshed_reading = self._consumption.reading
         self._last_refresh = now
         data = self._results(now, price_now)
@@ -514,7 +517,7 @@ class KulutusvaikutusCoordinator(DataUpdateCoordinator[KulutusvaikutusData]):
         """The finished day sums of these days plus the running interval when it falls in them."""
         parts = [self._days[day].aggregator for day in days if day in self._days]
         if self._partial is not None and self._partial_day in days:
-            parts.append(PeriodAggregator.from_row(self._partial))
+            parts.append(PeriodAggregator.from_row(self._partial, self._partial_share))
         return parts
 
     def _aggregator(self, period: str, today: date) -> PeriodAggregator:
@@ -547,7 +550,7 @@ class KulutusvaikutusCoordinator(DataUpdateCoordinator[KulutusvaikutusData]):
             else None,
             end=max(last) if last else None,
             kwh=aggregator.sum_kwh,
-            intervals=aggregator.count,
+            intervals=aggregator.intervals,
             simple_average=aggregator.simple_average(),
             weighted_average=aggregator.weighted_average(),
             effect=aggregator.effect(),
