@@ -81,6 +81,7 @@ Lisäattribuutit:
 
 - **Anturin tila on `unknown`:** jaksolle ei ole kertynyt kulutusta, kulutussensorin tila ei ole numeerinen tai pörssihintaa ei ole saatu. Lokiin kirjataan syystä yksi varoitus. Jaksolle, jolla ei ole kulutusta, ei ole kulutuspainotettua keskihintaa.
 - **Integraatio odottaa alustusta (*setup retry*):** valittua kulutussensoria ei vielä löydy tai sitä ei tunnisteta energiamittariksi (`kWh`, `Wh`). Home Assistant yrittää alustusta automaattisesti uudelleen, kun sensori tulee käyttöön.
+- **Yksikön vaihto katkaisee pitkän aikavälin tilastot:** kun vaihdat hinnan yksikön euroista sentteihin tai takaisin, Home Assistant ei pysty muuntamaan aiempia tilastoja, koska `c/kWh` ei ole sille tuttu yksikkö. Tilastointi jatkuu vasta, kun vanhat tilastot on poistettu: *Asetukset → Kehittäjätyökalut → Tilastot*, hae *kulutusvaikutus* ja poista kunkin kuuden hintasensorin tilastot. Samalla poistuvat niiden aiemmat luvut; integraation oma tallennus ja kuluvan kauden laskenta säilyvät ennallaan.
 - **Lukemat poikkeavat sähkölaskusta:** tarkista ALV-asetus ja huomioi, että omaa hintasensoria käytettäessä sen arvo luetaan sellaisenaan (`€/kWh`) ilman ALV-muunnosta. Jos integraatio on otettu käyttöön kesken kuukauden, luvut vastaavat sähkölaskua vasta seuraavasta täydestä kalenterikuukaudesta alkaen.
 
 ### Lokitus
