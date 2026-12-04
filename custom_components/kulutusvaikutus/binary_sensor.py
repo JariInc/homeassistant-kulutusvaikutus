@@ -8,7 +8,7 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .coordinator import KulutusvaikutusConfigEntry, KulutusvaikutusCoordinator
-from .sensor import _common_attributes, _device_info
+from .sensor import _common_attributes, _device_info, _price_unit
 
 
 async def async_setup_entry(
@@ -33,6 +33,7 @@ class KulutusvaikutusCheapBinarySensor(
     def __init__(self, coordinator: KulutusvaikutusCoordinator) -> None:
         """Track the tracking period's cheap boolean."""
         super().__init__(coordinator)
+        self._prices = _price_unit(coordinator.entry)
         self._attr_unique_id = f"{coordinator.entry.entry_id}-cheap_electricity"
         self._attr_device_info = _device_info(coordinator.entry)
 
@@ -48,9 +49,14 @@ class KulutusvaikutusCheapBinarySensor(
         """What the boolean is computed from."""
         data = self.coordinator.data
         tracking = data.periods.get(data.tracking_period)
+        weighted = None if tracking is None else tracking.weighted_average
         return {
-            "current_price": data.current_price,
-            "weighted_average": None if tracking is None else tracking.weighted_average,
+            "current_price": None
+            if data.current_price is None
+            else data.current_price * self._prices.factor,
+            "weighted_average": None
+            if weighted is None
+            else weighted * self._prices.factor,
             "tracking_period": data.tracking_period,
-            **_common_attributes(data),
+            **_common_attributes(data, self._prices),
         }

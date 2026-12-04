@@ -16,6 +16,7 @@ from .const import (
     ALL_PERIOD_IDS,
     CONF_ADDITIONAL_PERIODS,
     CONF_CONSUMPTION_ENTITY_ID,
+    CONF_PRICE_UNIT,
     CONF_RESOLUTION,
     CONF_SPOT_ENTITY_ID,
     CONF_SPOT_SOURCE,
@@ -23,6 +24,7 @@ from .const import (
     CONF_UPDATE_TRIGGER,
     CONF_VAT,
     DEFAULT_ADDITIONAL_PERIODS,
+    DEFAULT_PRICE_UNIT,
     DEFAULT_RESOLUTION,
     DEFAULT_SPOT_SOURCE,
     DEFAULT_TRACKING_PERIOD,
@@ -30,6 +32,7 @@ from .const import (
     DEFAULT_VAT,
     DOMAIN,
     PERIOD_CURRENT_MONTH,
+    PRICE_UNITS,
     SPOT_SOURCE_SAHKOTIN,
     SPOT_SOURCE_SENSOR,
     UPDATE_TRIGGERS,
@@ -39,6 +42,7 @@ from .coordinator import KulutusvaikutusConfigEntry, energy_scale
 _DATA_KEYS = (CONF_SPOT_SOURCE, CONF_SPOT_ENTITY_ID, CONF_CONSUMPTION_ENTITY_ID)
 _OPTION_KEYS = (
     CONF_RESOLUTION,
+    CONF_PRICE_UNIT,
     CONF_VAT,
     CONF_ADDITIONAL_PERIODS,
     CONF_TRACKING_PERIOD,
@@ -132,6 +136,10 @@ def _settings_schema(defaults: Mapping[str, Any]) -> probatio.Schema:
                 CONF_RESOLUTION,
                 default=defaults.get(CONF_RESOLUTION, DEFAULT_RESOLUTION),
             ): _select(["hourly", "15min"], CONF_RESOLUTION),
+            probatio.Required(
+                CONF_PRICE_UNIT,
+                default=defaults.get(CONF_PRICE_UNIT, DEFAULT_PRICE_UNIT),
+            ): _select(list(PRICE_UNITS), CONF_PRICE_UNIT),
             probatio.Required(
                 CONF_VAT, default=defaults.get(CONF_VAT, DEFAULT_VAT)
             ): selector.BooleanSelector(),

@@ -12,7 +12,8 @@
           "vat": "Prices include VAT",
           "additional_periods": "Additional periods",
           "tracking_period": "Tracking period for cheap electricity",
-          "update_trigger": "Update trigger"
+          "update_trigger": "Update trigger",
+          "price_unit": "Price unit"
         }
       }
     },
@@ -62,6 +63,12 @@
         "100wh": "Every 100 Wh",
         "1kwh": "Every 1 kWh",
         "price_period": "When the price period changes"
+      }
+    },
+    "price_unit": {
+      "options": {
+        "eur": "Euros per kWh (€/kWh)",
+        "cent": "Cents per kWh (c/kWh)"
       }
     }
   },
@@ -123,7 +130,8 @@
           "vat": "Prices include VAT",
           "additional_periods": "Additional periods",
           "tracking_period": "Tracking period for cheap electricity",
-          "update_trigger": "Update trigger"
+          "update_trigger": "Update trigger",
+          "price_unit": "Price unit"
         }
       }
     },

@@ -78,8 +78,10 @@ For **each configured period** (the current month and the current day always; pl
 
 | Sensor | Type | Meaning |
 |--------|------|---------|
-| `consumption_effect` | sensor €/kWh | `weighted_average − average` for the period, signed as on the bill |
-| `weighted_average_price` | sensor €/kWh | consumption-weighted average price for the period |
+| `consumption_effect` | sensor €/kWh or c/kWh | `weighted_average − average` for the period, signed as on the bill |
+| `weighted_average_price` | sensor €/kWh or c/kWh | consumption-weighted average price for the period |
+
+The unit follows the `price_unit` option (§7): the math and the `Store` always stay in €/kWh, only the entities scale (×100 for cents, 2 decimals instead of 4) and carry `price_unit` in their attributes.
 
 Plus, relative to the selected **tracking period**:
 
@@ -141,6 +143,7 @@ Source and entities live in `entry.data`; everything below lives in `entry.optio
 | `spot_entity_id` (data) | entity selector (`sensor.*`) | — (required if source = sensor) |
 | `consumption_entity_id` (data) | entity selector (`sensor.*`) of an energy sensor | — (required; the flow rejects a sensor that is not an energy sensor) |
 | `resolution` | enum: `hourly` / `15min` | `hourly` |
+| `price_unit` | enum: `eur` / `cent`, the unit the price sensors and their price attributes show | `eur` |
 | `vat` | boolean: prices incl. 25.5 % VAT | `true` (matches the bill) |
 | `additional_periods` | multi-select of period ids (`7d`, `14d`, `30d`, `60d`) | `["30d"]` |
 | `tracking_period` | one of `current_month` or the selected additional periods | `current_month` |
@@ -193,3 +196,4 @@ Validation happens in the flow (entity exists, sensor is numeric, tracking perio
 14. **Sign follows the bill:** `kulutusvaikutus = weighted_average − average`, so a saving is negative, as on the bill (issue #1; reverses the original definition). Confirmed 2026-12-03.
 15. **Value trigger instead of a poll interval** (issue #7, 2026-12-04): `realtime | 1wh | 10wh | 100wh | 1kwh | price_period`, default `10wh`; the price-period boundary always refreshes; `realtime` is capped at one refresh per second; entries created before this carry `update_interval` and are migrated to `1kwh` (entry version 2). The running interval is published as a provisional row, so the sensors move between boundaries. Supersedes §11.9 (the old poll-slower-than-price rule).
 16. **Current-day period** (maintainer request, 2026-12-04): the sensor pair exists for today next to the current month, always and without a config key; "today" is the Helsinki calendar day, so the day sensors reset at local midnight. The month keeps the earlier days, and the row before a month boundary lands in `previous_month`.
+17. **Price unit is a display option** (maintainer request, 2026-12-04): `price_unit` ∈ `eur` / `cent`, default `eur`; the sensors, the cheap-electricity attributes and the previous-month archive scale together, while the calculation and the persisted day sums stay in €/kWh.

@@ -9,6 +9,7 @@ from custom_components.kulutusvaikutus.config_flow import _settings_schema
 from custom_components.kulutusvaikutus.const import (
     CONF_ADDITIONAL_PERIODS,
     CONF_CONSUMPTION_ENTITY_ID,
+    CONF_PRICE_UNIT,
     CONF_RESOLUTION,
     CONF_SPOT_ENTITY_ID,
     CONF_SPOT_SOURCE,
@@ -217,3 +218,26 @@ async def test_the_tracking_period_is_a_dropdown() -> None:
 
     assert selectors[CONF_TRACKING_PERIOD].config["mode"] == "dropdown"
     assert selectors[CONF_RESOLUTION].config.get("mode") is None
+
+
+async def test_the_price_unit_is_an_option(hass, mock_entry) -> None:
+    """The unit follows the options like the other display settings, in both flows."""
+    hass.states.async_set("sensor.meter", "1", ENERGY)
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": config_entries.SOURCE_USER}
+    )
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {**USER_INPUT, CONF_PRICE_UNIT: "cent"}
+    )
+
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert result["options"][CONF_PRICE_UNIT] == "cent"
+
+    mock_entry.add_to_hass(hass)
+    result = await hass.config_entries.options.async_init(mock_entry.entry_id)
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {**MOCK_OPTIONS, CONF_PRICE_UNIT: "cent"}
+    )
+
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert mock_entry.options[CONF_PRICE_UNIT] == "cent"

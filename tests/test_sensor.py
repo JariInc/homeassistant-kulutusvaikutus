@@ -3,6 +3,7 @@
 from datetime import UTC, datetime, timedelta
 from zoneinfo import ZoneInfo
 
+from homeassistant.const import ATTR_UNIT_OF_MEASUREMENT
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.entity_component import DATA_INSTANCES
 from homeassistant.util import dt as dt_util
@@ -79,7 +80,7 @@ async def test_period_sensors_follow_the_finalized_intervals(
         -0.20
     )  # 0.10 - (0.10 + 0.50) / 2, a credit
     assert float(weighted.state) == pytest.approx(0.10)
-    assert effect.attributes["unit_of_measurement"] == "€/kWh"
+    assert effect.attributes[ATTR_UNIT_OF_MEASUREMENT] == "€/kWh"
     assert {
         key: effect.attributes[key]
         for key in (
@@ -286,3 +287,32 @@ async def test_a_period_disabled_by_the_user_stays_disabled(
     entity = registry.async_get(ids["consumption_effect_7d"])
     assert entity is not None
     assert entity.disabled_by is er.RegistryEntryDisabler.USER
+
+
+async def test_prices_can_be_shown_in_cents(
+    hass, mock_entry, aioclient_mock, monkeypatch
+) -> None:
+    """The price unit option scales every price on the entities, states and attributes alike."""
+    _, ids = await setup_entry(hass, mock_entry, aioclient_mock)
+    hass.config_entries.async_update_entry(
+        mock_entry, options={**MOCK_OPTIONS, "price_unit": "cent"}
+    )
+    await hass.async_block_till_done()  # the options flow reloads the entry
+    coordinator = mock_entry.runtime_data.coordinator
+
+    await poll(coordinator, monkeypatch, T0 + HOUR / 60, 0)
+    await poll(coordinator, monkeypatch, T0 + HOUR + HOUR / 60, 1)
+    await hass.async_block_till_done()
+
+    effect = hass.states.get(ids["consumption_effect_current_month"])
+    weighted = hass.states.get(ids["weighted_average_price_current_month"])
+    cheap = hass.states.get(ids["cheap_electricity"])
+    ratio = hass.states.get(ids["cheap_electricity_ratio"])
+    assert float(effect.state) == pytest.approx(-20.0)  # -0.20 €/kWh
+    assert effect.attributes["unit_of_measurement"] == "c/kWh"
+    assert float(weighted.state) == pytest.approx(10.0)
+    assert weighted.attributes["price_unit"] == "c/kWh"
+    assert cheap.attributes["current_price"] == pytest.approx(50.0)
+    assert cheap.attributes["weighted_average"] == pytest.approx(10.0)
+    assert ratio.attributes["current_price"] == pytest.approx(50.0)
+    assert ratio.attributes["weighted_average"] == pytest.approx(10.0)
