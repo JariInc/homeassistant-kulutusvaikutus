@@ -146,7 +146,12 @@ def _settings_schema(defaults: Mapping[str, Any]) -> probatio.Schema:
             probatio.Required(
                 CONF_TRACKING_PERIOD,
                 default=defaults.get(CONF_TRACKING_PERIOD, DEFAULT_TRACKING_PERIOD),
-            ): _select(list(ALL_PERIOD_IDS), CONF_TRACKING_PERIOD),
+            ): _select(
+                list(ALL_PERIOD_IDS),
+                CONF_TRACKING_PERIOD,
+                # Five options would render as radio buttons by default.
+                mode=selector.SelectSelectorMode.DROPDOWN,
+            ),
             probatio.Required(
                 CONF_UPDATE_TRIGGER,
                 default=defaults.get(CONF_UPDATE_TRIGGER, DEFAULT_UPDATE_TRIGGER),

@@ -2,8 +2,10 @@
 
 from homeassistant import config_entries
 from homeassistant.data_entry_flow import FlowResultType
+from homeassistant.helpers import selector as selector_module
 import pytest
 
+from custom_components.kulutusvaikutus.config_flow import _settings_schema
 from custom_components.kulutusvaikutus.const import (
     CONF_ADDITIONAL_PERIODS,
     CONF_CONSUMPTION_ENTITY_ID,
@@ -198,3 +200,20 @@ async def test_every_update_trigger_is_accepted(hass, trigger) -> None:
 
     assert result["type"] is FlowResultType.CREATE_ENTRY
     assert result["options"][CONF_UPDATE_TRIGGER] == trigger
+
+
+async def test_the_tracking_period_is_a_dropdown() -> None:
+    """Five options render as radio buttons by default; the tracking period asks for a dropdown."""
+    schema = _settings_schema({})
+    selectors = {
+        config["translation_key"]: selector
+        for selector, config in (
+            (value, value.config)
+            for value in schema.schema.values()
+            if isinstance(value, selector_module.SelectSelector)
+        )
+        if "translation_key" in config
+    }
+
+    assert selectors[CONF_TRACKING_PERIOD].config["mode"] == "dropdown"
+    assert selectors[CONF_RESOLUTION].config.get("mode") is None
