@@ -8,8 +8,10 @@ from homeassistant.helpers.entity_component import DATA_INSTANCES
 from homeassistant.util import dt as dt_util
 import pytest
 
+from custom_components.kulutusvaikutus.const import CONF_ADDITIONAL_PERIODS
 from custom_components.kulutusvaikutus.coordinator import KulutusvaikutusCoordinator
 from custom_components.kulutusvaikutus.prices import SAHKOTIN_URL
+from tests.conftest import MOCK_OPTIONS
 from tests.test_coordinator import HOUR, poll, set_meter
 
 HELSINKI = ZoneInfo("Europe/Helsinki")
@@ -230,3 +232,57 @@ async def test_display_precision_fits_the_number(
     assert hass.states.get(ids["cheap_electricity_ratio"]).state == str(
         coordinator.data.cheap_ratio
     )  # displayed rounded, stored as computed
+
+
+async def test_an_unchecked_period_is_disabled_and_re_enabled(
+    hass, mock_entry, aioclient_mock
+) -> None:
+    """The sensors of a period follow the selection: unchecking disables them, checking brings them back."""
+    _, ids = await setup_entry(hass, mock_entry, aioclient_mock)
+    registry = er.async_get(hass)
+
+    hass.config_entries.async_update_entry(
+        mock_entry, options={**MOCK_OPTIONS, CONF_ADDITIONAL_PERIODS: ["30d"]}
+    )
+    await hass.async_block_till_done()
+
+    for key in ("consumption_effect_7d", "weighted_average_price_7d"):
+        entity = registry.async_get(ids[key])
+        assert entity is not None
+        assert entity.disabled_by is er.RegistryEntryDisabler.INTEGRATION
+
+    hass.config_entries.async_update_entry(
+        mock_entry, options={**MOCK_OPTIONS, CONF_ADDITIONAL_PERIODS: ["7d", "30d"]}
+    )
+    await hass.async_block_till_done()
+
+    for key in ("consumption_effect_7d", "weighted_average_price_7d"):
+        entity = registry.async_get(ids[key])
+        assert entity is not None
+        assert entity.disabled_by is None
+        assert hass.states.get(ids[key]) is not None
+
+
+async def test_a_period_disabled_by_the_user_stays_disabled(
+    hass, mock_entry, aioclient_mock
+) -> None:
+    """The period selection never overrides a choice the user made in the registry UI."""
+    _, ids = await setup_entry(hass, mock_entry, aioclient_mock)
+    registry = er.async_get(hass)
+    registry.async_update_entity(
+        ids["consumption_effect_7d"], disabled_by=er.RegistryEntryDisabler.USER
+    )
+
+    hass.config_entries.async_update_entry(
+        mock_entry, options={**MOCK_OPTIONS, CONF_ADDITIONAL_PERIODS: ["30d"]}
+    )
+    await (
+        hass.async_block_till_done()
+    )  # the period is unchecked, the entity stays the user's
+
+    hass.config_entries.async_update_entry(mock_entry, options=dict(MOCK_OPTIONS))
+    await hass.async_block_till_done()  # checked again, still the user's choice
+
+    entity = registry.async_get(ids["consumption_effect_7d"])
+    assert entity is not None
+    assert entity.disabled_by is er.RegistryEntryDisabler.USER

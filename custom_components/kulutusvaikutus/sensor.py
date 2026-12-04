@@ -9,13 +9,14 @@ from typing import Any, override
 
 from homeassistant.components.sensor import SensorEntity, SensorStateClass
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.typing import StateType
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .calculation import month_key
-from .const import DOMAIN, PERIOD_CURRENT_MONTH
+from .const import DOMAIN, PERIOD_CURRENT_MONTH, PERIOD_DAYS
 from .coordinator import (
     KulutusvaikutusConfigEntry,
     KulutusvaikutusCoordinator,
@@ -24,6 +25,11 @@ from .coordinator import (
 )
 
 _UNIT = "€/kWh"
+_SENSOR_KINDS = ("consumption_effect", "weighted_average_price")
+# The periods a user may turn off; the current day and month are always shown.
+_OPTIONAL_KEYS = {
+    f"{kind}_{period}" for kind in _SENSOR_KINDS for period in PERIOD_DAYS
+}
 
 
 def _device_info(entry: KulutusvaikutusConfigEntry) -> DeviceInfo:
@@ -60,6 +66,7 @@ async def async_setup_entry(
 ) -> None:
     """Add the period sensors and the cheap-electricity ratio."""
     coordinator = entry.runtime_data.coordinator
+    _async_sync_disabled(hass, entry, coordinator.period_ids)
     async_add_entities(
         [
             KulutusvaikutusPeriodSensor(
@@ -81,6 +88,29 @@ async def async_setup_entry(
         ]
         + [KulutusvaikutusCheapRatioSensor(coordinator)]
     )
+
+
+def _async_sync_disabled(
+    hass: HomeAssistant, entry: KulutusvaikutusConfigEntry, periods: list[str]
+) -> None:
+    """Disable the sensors of periods the user turned off, and re-enable the ones they turned on.
+
+    An entity the user disabled stays disabled: only entries this integration disabled are
+    re-enabled, so the period selection never overrides a manual choice.
+    """
+    selected = {f"{kind}_{period}" for kind in _SENSOR_KINDS for period in periods}
+    registry = er.async_get(hass)
+    for entity in er.async_entries_for_config_entry(registry, entry.entry_id):
+        key = entity.unique_id.removeprefix(f"{entry.entry_id}-")
+        if key not in _OPTIONAL_KEYS:
+            continue
+        if key in selected:
+            if entity.disabled_by is er.RegistryEntryDisabler.INTEGRATION:
+                registry.async_update_entity(entity.entity_id, disabled_by=None)
+        elif entity.disabled_by is None:
+            registry.async_update_entity(
+                entity.entity_id, disabled_by=er.RegistryEntryDisabler.INTEGRATION
+            )
 
 
 class KulutusvaikutusPeriodSensor(
