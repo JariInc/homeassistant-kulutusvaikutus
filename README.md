@@ -34,9 +34,9 @@ Avaa *Asetukset → Laitteet ja palvelut → Lisää integraatio* ja hae *Kulutu
 | Hinnat sisältävät ALV:n | Lisää `sahkotin.fi`-hintoihin 25,5 %:n arvonlisäveron, jolloin luvut vastaavat kuluttajan sähkölaskua | Kyllä |
 | Lisäjaksot | Kuluvan kuukauden lisäksi luotavat tarkastelujaksot (7 / 14 / 30 / 60 päivää) | 30 päivää |
 | Halvan sähkön vertailujakso | Kuluva kuukausi tai jokin valituista lisäjaksoista | Kuluva kuukausi |
-| Päivitysväli | 1 / 5 / 15 / 30 / 60 minuuttia; enintään hintajakson pituinen (varttihinnoilla enintään 15 min) | 15 min |
+| Päivityksen liipaisin | Milloin arvot lasketaan uudelleen: `realtime` (jokaisella mittarin päivityksellä, enintään kerran sekunnissa), `1wh`, `10wh`, `100wh`, `1kwh` (kun mittarilukema on muuttunut vähintään sen verran) tai `price_period` (vain hintajakson vaihtuessa). Hintajakson vaihtuessa arvot päivittyvät aina | `10wh` |
 
-Hinnan tarkkuutta, ALV-valintaa, lisäjaksoja, vertailujaksoa ja päivitysväliä voi muuttaa jälkikäteen integraation asetuksista (*Määritä*). Hintalähteen tai kulutussensorin vaihtaminen edellyttää integraation poistamista ja lisäämistä uudelleen.
+Hinnan tarkkuutta, ALV-valintaa, lisäjaksoja, vertailujaksoa ja päivityksen liipaisinta voi muuttaa jälkikäteen integraation asetuksista (*Määritä*). Hintalähteen tai kulutussensorin vaihtaminen edellyttää integraation poistamista ja lisäämistä uudelleen.
 
 ## Anturit
 
@@ -58,7 +58,7 @@ Lisäattribuutit:
 
 ## Laskentaperiaatteet
 
-- **Jaksotus:** kun tunti- tai varttijakso päättyy, sen hinta ja kulutus summataan kyseisen vuorokauden lukuihin. Kulutus saadaan energiamittarin jakson loppu- ja alkulukeman erotuksesta.
+- **Jaksotus:** kun tunti- tai varttijakso päättyy, sen hinta ja kulutus summataan kyseisen vuorokauden lukuihin. Kulutus saadaan energiamittarin jakson loppu- ja alkulukeman erotuksesta. Kuluva jakso näkyy luvuissa alustavana koko ajan: arvot päivittyvät valitun liipaisimen mukaan ja hintajakson vaihtuessa aina, ja jakson päättyessä alustava rivi korvautuu lopullisella.
 - **Tallennus ja uudelleenkäynnistys:** päiväkohtaiset summat tallennetaan Home Assistantin omaan tallennustilaan (`.storage`), joten laskenta jatkuu uudelleenkäynnistyksen jälkeen siitä, mihin se jäi.
 - **Ei takautuvaa täydennystä:** uudessa asennuksessa laskenta alkaa käyttöönottohetkestä – kuluvan kuukauden aiempia päiviä ei haeta takautuvasti Home Assistantin historiasta (`recorder`) tai tilastoista.
 - **Aikavyöhyke ja kesäaika:** kuukausirajat ja hintajaksot määräytyvät Suomen ajan (`Europe/Helsinki`) mukaan. Kellonsiirtopäivinä vuorokaudessa on 23 tai 25 tuntia.
@@ -67,13 +67,13 @@ Lisäattribuutit:
 
 ## Vianmääritys
 
-- **Anturin tila on `unknown`:** yhtään täyttä hintajaksoa ei ole vielä päättynyt käyttöönoton jälkeen, jaksolle ei ole kertynyt kulutusta, kulutussensorin tila ei ole numeerinen tai pörssihintaa ei ole saatu. Lokiin kirjataan syystä yksi varoitus.
+- **Anturin tila on `unknown`:** jaksolle ei ole kertynyt kulutusta, kulutussensorin tila ei ole numeerinen tai pörssihintaa ei ole saatu. Lokiin kirjataan syystä yksi varoitus. Jaksolle, jolla ei ole kulutusta, ei ole kulutuspainotettua keskihintaa.
 - **Integraatio odottaa alustusta (*setup retry*):** valittua kulutussensoria ei vielä löydy tai sitä ei tunnisteta energiamittariksi (`kWh`, `Wh`). Home Assistant yrittää alustusta automaattisesti uudelleen, kun sensori tulee käyttöön.
 - **Lukemat poikkeavat sähkölaskusta:** tarkista ALV-asetus ja huomioi, että omaa hintasensoria käytettäessä sen arvo luetaan sellaisenaan (`€/kWh`) ilman ALV-muunnosta. Jos integraatio on otettu käyttöön kesken kuukauden, luvut vastaavat sähkölaskua vasta seuraavasta täydestä kalenterikuukaudesta alkaen.
 
 ### Lokitus
 
-Käyttöönotosta kirjataan lokiin yksi `INFO`-rivi (kulutussensori, tunnistettu tyyppi, hintalähde, tarkkuus ja päivitysväli). Syy siihen, miksi jokin arvo on `unknown` tai jakso ohitetaan, kirjataan kertaalleen `WARNING`-tasona. `DEBUG`-tasolla lokiin tulee lisäksi rivi jokaisesta kyselystä ja jokaisesta päättyneestä jaksosta.
+Käyttöönotosta kirjataan lokiin yksi `INFO`-rivi (kulutussensori, tunnistettu tyyppi, hintalähde, tarkkuus ja päivityksen liipaisin). Syy siihen, miksi jokin arvo on `unknown` tai jakso ohitetaan, kirjataan kertaalleen `WARNING`-tasona. `DEBUG`-tasolla lokiin tulee lisäksi rivi jokaisesta kyselystä ja jokaisesta päättyneestä jaksosta.
 
 Ota `DEBUG` käyttöön lisäämällä `configuration.yaml`-tiedostoon ja käynnistämällä Home Assistant uudelleen:
 

@@ -1,13 +1,18 @@
 """Setup, unload and options reload of the integration."""
 
-from datetime import timedelta
-
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.helpers import entity_registry as er
+from pytest_homeassistant_custom_component.common import MockConfigEntry
 
+from custom_components.kulutusvaikutus import async_migrate_entry
 from custom_components.kulutusvaikutus.const import (
-    CONF_UPDATE_INTERVAL,
+    CONF_CONSUMPTION_ENTITY_ID,
+    CONF_SPOT_SOURCE,
+    CONF_UPDATE_TRIGGER,
     DOMAIN,
+    LEGACY_CONF_UPDATE_INTERVAL,
+    LEGACY_INTERVAL_TRIGGER,
+    SPOT_SOURCE_SAHKOTIN,
 )
 from custom_components.kulutusvaikutus.coordinator import KulutusvaikutusRuntimeData
 from custom_components.kulutusvaikutus.prices import SAHKOTIN_URL
@@ -83,13 +88,13 @@ async def test_options_change_reloads_with_new_interval(
     before = mock_entry.runtime_data.coordinator
 
     hass.config_entries.async_update_entry(
-        mock_entry, options={**MOCK_OPTIONS, CONF_UPDATE_INTERVAL: "30"}
+        mock_entry, options={**MOCK_OPTIONS, CONF_UPDATE_TRIGGER: "1kwh"}
     )
     await hass.async_block_till_done()
 
     after = mock_entry.runtime_data.coordinator
     assert after is not before
-    assert after.update_interval == timedelta(minutes=30)
+    assert after._trigger == 1.0  # the new trigger is in force after the reload
 
 
 async def test_setup_waits_for_a_usable_consumption_sensor(
@@ -117,3 +122,35 @@ async def test_setup_waits_for_a_usable_consumption_sensor(
     mock_entry.add_to_hass(hass)
     assert await hass.config_entries.async_setup(mock_entry.entry_id)
     assert mock_entry.state is ConfigEntryState.LOADED
+
+
+async def test_an_old_entry_gets_the_value_trigger(hass, aioclient_mock) -> None:
+    """A version-1 entry (poll interval) is migrated to 1 kWh and still loads."""
+    aioclient_mock.get(SAHKOTIN_URL, json={"prices": []})
+    set_meter(hass, "energy")
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        title="Kulutusvaikutus",
+        version=1,
+        data={
+            CONF_SPOT_SOURCE: SPOT_SOURCE_SAHKOTIN,
+            CONF_CONSUMPTION_ENTITY_ID: "sensor.meter",
+        },
+        options={**MOCK_OPTIONS, LEGACY_CONF_UPDATE_INTERVAL: "15"},
+    )
+    entry.add_to_hass(hass)
+
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+
+    assert entry.version == 2
+    assert entry.options[CONF_UPDATE_TRIGGER] == LEGACY_INTERVAL_TRIGGER
+    assert LEGACY_CONF_UPDATE_INTERVAL not in entry.options
+    assert entry.state is ConfigEntryState.LOADED
+
+
+async def test_a_current_entry_is_not_migrated_again(hass, mock_entry) -> None:
+    mock_entry.add_to_hass(hass)
+
+    assert await async_migrate_entry(hass, mock_entry)
+    assert dict(mock_entry.options) == MOCK_OPTIONS

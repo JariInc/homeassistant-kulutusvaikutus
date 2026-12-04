@@ -12,7 +12,7 @@
           "vat": "Prices include VAT",
           "additional_periods": "Additional periods",
           "tracking_period": "Tracking period for cheap electricity",
-          "update_interval": "Update interval (minutes)"
+          "update_trigger": "Update trigger"
         }
       }
     },
@@ -21,7 +21,6 @@
       "entity_not_numeric": "The entity state is not a number",
       "spot_entity_required": "Choose a spot price sensor for the sensor source",
       "tracking_not_additional": "The tracking period must be the current month or one of the additional periods",
-      "interval_too_long": "The update interval must not be longer than the price interval (15 minutes for 15-minute prices)",
       "consumption_not_energy": "Choose an energy sensor (kWh or Wh)"
     }
   },
@@ -55,13 +54,14 @@
         "60d": "Last 60 days"
       }
     },
-    "update_interval": {
+    "update_trigger": {
       "options": {
-        "1": "1 minute",
-        "5": "5 minutes",
-        "15": "15 minutes",
-        "30": "30 minutes",
-        "60": "60 minutes"
+        "realtime": "Every meter update (real-time)",
+        "1wh": "Every 1 Wh",
+        "10wh": "Every 10 Wh",
+        "100wh": "Every 100 Wh",
+        "1kwh": "Every 1 kWh",
+        "price_period": "When the price period changes"
       }
     }
   },
@@ -117,13 +117,12 @@
           "vat": "Prices include VAT",
           "additional_periods": "Additional periods",
           "tracking_period": "Tracking period for cheap electricity",
-          "update_interval": "Update interval (minutes)"
+          "update_trigger": "Update trigger"
         }
       }
     },
     "error": {
-      "tracking_not_additional": "The tracking period must be the current month or one of the additional periods",
-      "interval_too_long": "The update interval must not be longer than the price interval (15 minutes for 15-minute prices)"
+      "tracking_not_additional": "The tracking period must be the current month or one of the additional periods"
     }
   }
 }

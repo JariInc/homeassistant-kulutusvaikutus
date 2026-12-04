@@ -61,6 +61,13 @@ class PeriodAggregator:
         self.count += 1
 
     @classmethod
+    def from_row(cls, row: PriceRow) -> PeriodAggregator:
+        """One aggregator holding a single row, e.g. the interval that is still running."""
+        aggregator = cls()
+        aggregator.add(row)
+        return aggregator
+
+    @classmethod
     def sum_of(cls, parts: Iterable[PeriodAggregator]) -> PeriodAggregator:
         """One aggregator holding the totals of several others, e.g. the days of a period."""
         parts = list(parts)

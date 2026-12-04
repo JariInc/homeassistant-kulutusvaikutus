@@ -14,9 +14,12 @@ from zoneinfo import ZoneInfo
 
 from homeassistant.components.sensor import SensorDeviceClass
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.core import HomeAssistant
+from homeassistant.core import Event, EventStateChangedData, HomeAssistant
 from homeassistant.helpers import entity_registry as er
-from homeassistant.helpers.event import async_track_point_in_utc_time
+from homeassistant.helpers.event import (
+    async_track_point_in_utc_time,
+    async_track_state_change_event,
+)
 from homeassistant.helpers.storage import Store
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 from homeassistant.util import dt as dt_util
@@ -29,8 +32,9 @@ from .const import (
     CONF_SPOT_ENTITY_ID,
     CONF_SPOT_SOURCE,
     CONF_TRACKING_PERIOD,
-    CONF_UPDATE_INTERVAL,
+    CONF_UPDATE_TRIGGER,
     CONF_VAT,
+    DEFAULT_UPDATE_TRIGGER,
     DOMAIN,
     PERIOD_CURRENT_MONTH,
     PERIOD_DAYS,
@@ -38,6 +42,7 @@ from .const import (
     SPOT_SOURCE_SAHKOTIN,
     SPOT_SOURCE_SENSOR,
     TIME_ZONE,
+    TRIGGER_KWH,
     Resolution,
 )
 from .prices import PriceSource, create_price_source, numeric_state
@@ -46,6 +51,8 @@ _LOGGER = logging.getLogger(__name__)
 # sahkotin.fi publishes tomorrow's prices around 14:00 Helsinki time.
 _TOMORROW_FETCH_HOUR = 15
 _SUMS_STORE_VERSION = 1
+# A realtime meter may fire several times a second; one refresh per second is plenty.
+_MIN_REFRESH_GAP = timedelta(seconds=1)
 
 
 @dataclass(frozen=True, slots=True)
@@ -152,7 +159,7 @@ class ConsumptionTracker:
         self._start_reading = self._reading()
 
     def take(self) -> float | None:
-        """Consumption of the interval that just ended; None when it could not be measured."""
+        """Consumption since `begin()`; None when it could not be measured."""
         reading = self._reading()
         if reading is None or self._start_reading is None:
             return None
@@ -187,7 +194,7 @@ class KulutusvaikutusCoordinator(DataUpdateCoordinator[KulutusvaikutusData]):
     """Samples finished intervals and keeps every period's sums."""
 
     def __init__(self, hass: HomeAssistant, entry: KulutusvaikutusConfigEntry) -> None:
-        """Set up the periods, the stores and the poll interval from the entry."""
+        """Set up the periods, the stores and the update trigger from the entry."""
         self.entry = entry
         self.period_ids: list[str] = [
             PERIOD_CURRENT_MONTH,
@@ -204,7 +211,16 @@ class KulutusvaikutusCoordinator(DataUpdateCoordinator[KulutusvaikutusData]):
             hass, str(entry.data[CONF_CONSUMPTION_ENTITY_ID])
         )
         self._pending: datetime | None = None
-        self._unsub_timer: Callable[[], None] | None = None
+        self._partial: PriceRow | None = None
+        self._trigger = TRIGGER_KWH[
+            entry.options.get(CONF_UPDATE_TRIGGER, DEFAULT_UPDATE_TRIGGER)
+        ]
+        self._refreshed_reading: float | None = None
+        self._last_refresh: datetime | None = None
+        self._unsub_daily: Callable[[], None] | None = None
+        self._unsub_boundary: Callable[[], None] | None = None
+        self._unsub_consumption: Callable[[], None] | None = None
+        self._unsub_price: Callable[[], None] | None = None
         self._warned: set[str] = set()
         self._days: dict[date, DaySums] = {}
         self._loaded = False
@@ -216,15 +232,15 @@ class KulutusvaikutusCoordinator(DataUpdateCoordinator[KulutusvaikutusData]):
             _LOGGER,
             config_entry=entry,
             name=entry.title,
-            update_interval=timedelta(minutes=int(entry.options[CONF_UPDATE_INTERVAL])),
+            update_interval=None,  # a value trigger and the price-period boundary drive it
         )
         _LOGGER.info(
-            "Consumption %s detected as %s, prices from %s at %s resolution, polling every %s min",
+            "Consumption %s detected as %s, prices from %s at %s resolution, updates: %s",
             self._consumption.entity_id,
             self._consumption.kind or "an unknown sensor kind",
             entry.data[CONF_SPOT_SOURCE],
             self._resolution.value,
-            entry.options[CONF_UPDATE_INTERVAL],
+            entry.options.get(CONF_UPDATE_TRIGGER, DEFAULT_UPDATE_TRIGGER),
         )
 
     async def async_load(self) -> None:
@@ -247,14 +263,75 @@ class KulutusvaikutusCoordinator(DataUpdateCoordinator[KulutusvaikutusData]):
             )
 
     async def async_start(self) -> None:
-        """Fetch the prices that are missing now and again every day at 15:00 Helsinki time."""
+        """Fetch missing prices, then refresh on the meter, the price sensor and every period turn."""
         await self._source.async_prefetch(dt_util.utcnow())
         self._async_schedule_tomorrow_fetch()
+        self._async_arm_boundary()
+        self._unsub_consumption = async_track_state_change_event(
+            self.hass, [self._consumption.entity_id], self._async_consumption_changed
+        )
+        if self.entry.data[CONF_SPOT_SOURCE] == SPOT_SOURCE_SENSOR:
+            self._unsub_price = async_track_state_change_event(
+                self.hass,
+                [str(self.entry.data[CONF_SPOT_ENTITY_ID])],
+                self._async_price_changed,
+            )
 
     def async_stop(self) -> None:
-        """Cancel the daily fetch timer."""
-        if self._unsub_timer is not None:
-            self._unsub_timer()
+        """Release the timers and the state listeners; stopping twice is harmless."""
+        if self._unsub_daily is not None:
+            self._unsub_daily()
+            self._unsub_daily = None
+        if self._unsub_boundary is not None:
+            self._unsub_boundary()
+            self._unsub_boundary = None
+        if self._unsub_consumption is not None:
+            self._unsub_consumption()
+            self._unsub_consumption = None
+        if self._unsub_price is not None:
+            self._unsub_price()
+            self._unsub_price = None
+
+    async def _async_consumption_changed(
+        self, _event: Event[EventStateChangedData]
+    ) -> None:
+        """Refresh when the meter moved by the configured amount since the last refresh."""
+        if self._trigger is None:
+            return
+        reading = self._consumption.reading
+        if reading is None:
+            return
+        if (
+            self._refreshed_reading is not None
+            and abs(reading - self._refreshed_reading) < self._trigger
+        ):
+            return
+        now = dt_util.utcnow()
+        if (
+            self._last_refresh is not None
+            and now - self._last_refresh < _MIN_REFRESH_GAP
+        ):
+            return
+        await self.async_refresh()
+
+    async def _async_price_changed(self, _event: Event[EventStateChangedData]) -> None:
+        """The price axis moved: refresh even when the value trigger is off."""
+        await self.async_refresh()
+
+    def _async_arm_boundary(self) -> datetime:
+        """Arm the refresh that closes the current price period; returns that moment."""
+        boundary = interval_start(dt_util.utcnow(), self._resolution) + self._interval
+        self._unsub_boundary = async_track_point_in_utc_time(
+            self.hass, self._async_boundary, boundary
+        )
+        return boundary
+
+    async def _async_boundary(self, now: datetime) -> None:
+        """Close the interval that ended; keep the axis turning even if this refresh fails."""
+        try:
+            await self.async_refresh()
+        finally:
+            self._async_arm_boundary()
 
     async def async_flush(self) -> None:
         """Write the daily sums now; called on unload so a pending delayed save is not lost."""
@@ -268,7 +345,7 @@ class KulutusvaikutusCoordinator(DataUpdateCoordinator[KulutusvaikutusData]):
         )
         if next_fetch <= now:
             next_fetch += timedelta(days=1)
-        self._unsub_timer = async_track_point_in_utc_time(
+        self._unsub_daily = async_track_point_in_utc_time(
             self.hass, self._async_tomorrow_fetch, dt_util.as_utc(next_fetch)
         )
         return next_fetch
@@ -278,7 +355,7 @@ class KulutusvaikutusCoordinator(DataUpdateCoordinator[KulutusvaikutusData]):
         self._async_schedule_tomorrow_fetch()
 
     async def _async_update_data(self) -> KulutusvaikutusData:
-        """Sample the current interval, finalize every interval that ended since the last poll."""
+        """Sample the running interval, finalize every interval that ended since the last refresh."""
         now = dt_util.utcnow()
         await self._source.async_sample(now)
         current = interval_start(now, self._resolution)
@@ -301,10 +378,17 @@ class KulutusvaikutusCoordinator(DataUpdateCoordinator[KulutusvaikutusData]):
                 "Missing spot price for interval %s; the cheap-electricity sensors stay unknown",
                 current,
             )
+        self._partial = (
+            PriceRow(current, price_now, kwh)
+            if price_now is not None and (kwh := self._consumption.take()) is not None
+            else None
+        )
+        self._refreshed_reading = self._consumption.reading
+        self._last_refresh = now
         data = self._results(now, price_now)
         month = data.periods[PERIOD_CURRENT_MONTH]
         _LOGGER.debug(
-            "Poll at %s: price now %s, cheap %s, current month %s EUR/kWh over %s kWh in %s intervals",
+            "Refresh at %s: price now %s, cheap %s, current month %s EUR/kWh over %s kWh in %s intervals",
             current,
             price_now,
             data.cheap,
@@ -403,16 +487,29 @@ class KulutusvaikutusCoordinator(DataUpdateCoordinator[KulutusvaikutusData]):
 
     def _days_of(self, period: str, today: date) -> list[date]:
         """The days a period covers right now: the calendar month, or today plus the N-1 days before it."""
+        covered = self._days.keys() | (
+            {self._partial_day} if self._partial_day else set()
+        )
         if period == PERIOD_CURRENT_MONTH:
             month = today.strftime("%Y-%m")
-            return sorted(day for day in self._days if day.strftime("%Y-%m") == month)
+            return sorted(day for day in covered if day.strftime("%Y-%m") == month)
         start = today - timedelta(days=PERIOD_DAYS[period] - 1)
-        return sorted(day for day in self._days if day >= start)
+        return sorted(day for day in covered if day >= start)
+
+    @property
+    def _partial_day(self) -> date | None:
+        """The day the running interval belongs to, None while there is no usable reading."""
+        return None if self._partial is None else day_key(self._partial.timestamp)
+
+    def _parts(self, days: list[date]) -> list[PeriodAggregator]:
+        """The finished day sums of these days plus the running interval when it falls in them."""
+        parts = [self._days[day].aggregator for day in days if day in self._days]
+        if self._partial is not None and self._partial_day in days:
+            parts.append(PeriodAggregator.from_row(self._partial))
+        return parts
 
     def _aggregator(self, period: str, today: date) -> PeriodAggregator:
-        return PeriodAggregator.sum_of(
-            self._days[day].aggregator for day in self._days_of(period, today)
-        )
+        return PeriodAggregator.sum_of(self._parts(self._days_of(period, today)))
 
     def _previous_month(self, any_day_of_it: date) -> PeriodResult | None:
         """The month before the current one, kept while its days are retained: the archive."""
@@ -421,15 +518,18 @@ class KulutusvaikutusCoordinator(DataUpdateCoordinator[KulutusvaikutusData]):
         return self._result(PERIOD_PREVIOUS_MONTH, days) if days else None
 
     def _result(self, period: str, days: list[date]) -> PeriodResult:
-        aggregator = PeriodAggregator.sum_of(self._days[day].aggregator for day in days)
-        if aggregator.count and not aggregator.sum_kwh:
+        aggregator = PeriodAggregator.sum_of(self._parts(days))
+        finished = PeriodAggregator.sum_of(
+            self._days[day].aggregator for day in days if day in self._days
+        )
+        if finished.count and not finished.sum_kwh:
             self._warn_once(
                 f"empty:{period}",
                 "No consumption in %s since %s; its weighted average price stays unknown",
                 period,
                 days[0],
             )
-        moments = (self._days[day].last for day in days)
+        moments = (self._days[day].last for day in days if day in self._days)
         last = [moment for moment in moments if moment is not None]
         return PeriodResult(
             period=period,

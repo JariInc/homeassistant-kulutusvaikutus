@@ -13,7 +13,7 @@ Product requirement (normative):
 - Sensors per period (§4): consumption effect + consumption-weighted average price. Periods: current month always; last 7/14/30/60 days configurable (default preselect 30).
 - Cheap electricity (§4): boolean driven by current spot vs. tracking-period weighted average; numeric 0–1 linear version.
 - Spot prices: user-supplied HA sensor (numeric €/kWh) or fetched from [sahkotin.fi](https://sahkotin.fi/api) — fetch all available data, cache, exponential backoff capped at 15 min, fetch tomorrow after 15:00 EET.
-- Config options: spot source, price resolution (1h / 15min), additional periods, tracking period, update interval (1/5/15/30/60 min). Tooling: `uv` + `ty` strict, 100% coverage, CSV validation, GitHub CI with automatic releases (see `AGENTS.md`). Must run efficiently on Raspberry Pis.
+- Config options: spot source, price resolution (1h / 15min), additional periods, tracking period, update trigger (`realtime` / `1wh` / `10wh` / `100wh` / `1kwh` / `price_period`, §11.15). Tooling: `uv` + `ty` strict, 100% coverage, CSV validation, GitHub CI with automatic releases (see `AGENTS.md`). Must run efficiently on Raspberry Pis.
 
 Formula used for a period:
 
@@ -99,7 +99,7 @@ Attributes: period start/end, resolution, price source, last-fetch time. State s
 3. **Consumption** of the interval that just ended, from a cumulative energy meter (see §11.2):
    - Energy sensor (cumulative `kWh` or `Wh`, `device_class: energy`): delta = `reading at the interval boundary − reading at the previous boundary`; a reading below the previous one means the meter reset and counts from zero.
    - Auto-detect by `device_class`/`unit_of_measurement` (entity registry, then state attributes), re-detected on every interval start while the sensor is not usable. A sensor of another kind, or an interval without a usable reading, is skipped with one warning, never a crash.
-4. The first poll of a new interval only opens it (records the reading). Every later poll finalizes each interval that has ended since the previous poll: price (sahkotin.fi cache, or the user sensor's latest sample taken inside that interval) and kWh become one `PriceRow {interval_start, price_€/kWh, kWh}` that is folded into the `calculation.py` aggregators (running sums per period, no full re-scan). Zero consumption still yields a row, because every interval belongs to the simple average.
+4. The first refresh of a new interval only opens it (records the reading). Every later refresh finalizes each interval that has ended since the previous one: price (sahkotin.fi cache, or the user sensor's latest sample taken inside that interval) and kWh become one `PriceRow {interval_start, price_€/kWh, kWh}` that is folded into the `calculation.py` aggregators (running sums per period, no full re-scan). Zero consumption still yields a row, because every interval belongs to the simple average. The interval still running is published as a **provisional row** (`reading now − reading at the interval start`): the period figures move while the meter moves, and the boundary refresh replaces it with the final row computed from the same two readings, so nothing is counted twice (§11.15). `previous_month` uses finished rows only.
 5. Coordinator writes results; all sensors update via `CoordinatorEntity`.
 
 No backfill: the billing month counts from the first poll after setup or restart (§11.10).
@@ -126,7 +126,7 @@ Bookkeeping: every row is folded into the running sums of its Helsinki calendar 
   | SQLite file | Custom DB | Overkill; `Store` suffices at this volume. Reject |
 
 - **Backoff:** on fetch failure, retry with exponential backoff capped at **15 min** (e.g. 30 s → 1 min → 2 min → … → 15 min cap). While backing off, keep serving stale cached prices and mark sensors `unknown` only when cache has no row for "now".
-- **Efficiency:** incremental fetch (only missing ranges), `aiohttp` session from HA helper, no busy-loop; coordinator interval is user-set so Pi CPU stays idle between polls. Prices are kept for 60 days in the `Store`; the aggregated sums are persisted and rehydrated in Phase 4.
+- **Efficiency:** incremental fetch (only missing ranges), `aiohttp` session from HA helper, no busy-loop; a refresh costs O(days) aggregation (≤ 62 day records) plus cache lookups, and the trigger decides how often one is needed. Prices are kept for 60 days in the `Store`; the aggregated sums are persisted and rehydrated in Phase 4.
 - **User sensor as source:** the integration reads the sensor's numeric state every poll and applies no VAT or unit conversion — the sensor's values are used as €/kWh as they are.
 
 ## 7. Configuration (config flow)
@@ -144,22 +144,25 @@ Source and entities live in `entry.data`; everything below lives in `entry.optio
 | `vat` | boolean: prices incl. 25.5 % VAT | `true` (matches the bill) |
 | `additional_periods` | multi-select of period ids (`7d`, `14d`, `30d`, `60d`) | `["30d"]` |
 | `tracking_period` | one of `current_month` or the selected additional periods | `current_month` |
-| `update_interval` | enum: `1` / `5` / `15` / `30` / `60` min | `"15"` |
+| `update_trigger` | enum: `realtime` / `1wh` / `10wh` / `100wh` / `1kwh` / `price_period` (lower case, they double as translation keys) | `10wh` |
 
 Validation happens in the flow (entity exists, sensor is numeric, tracking period must be the current month or one of the additional periods). The options flow edits everything except the source and entities; saving it reloads the entry.
 
-## 8. Polling & scheduling
+## 8. Refresh triggers & scheduling
 
-- `DataUpdateCoordinator.update_interval` from config; sensor entities use `CoordinatorEntity` so HA writes state once per poll.
-- Separate lightweight **fetch scheduler** for sahkotin.fi: triggers on (a) missing range, (b) 15:00 EET daily, (c) backoff expiry. Reuses the same `aiohttp` session.
-- No cron inside the integration beyond `async_track_utc_time_change` for the 15:00 trigger.
+- `DataUpdateCoordinator.update_interval = None`: nothing polls on a timer. Three triggers drive `async_refresh()`:
+  1. **Value trigger** on the consumption entity (`update_trigger`, §7): `realtime` on any change, or a change of at least 1 Wh / 10 Wh / 100 Wh / 1 kWh (`1wh` … `1kwh`) since the last refresh (measured as an absolute step, so a meter reset also fires); `price_period` disables it. `realtime` refreshes at most once per second.
+  2. **Price-period boundary**: an `async_track_point_in_utc_time` timer on `interval_start(now) + interval` (UTC arithmetic, DST-correct), always — regardless of the setting; it re-arms in a `finally`, so a failing refresh does not stop the chain.
+  3. **Price sensor** (sensor source only): any state change of the user's spot sensor. The price axis is not a value trigger.
+- Sensor entities use `CoordinatorEntity`, so HA writes their state once per refresh.
+- Separate lightweight **fetch scheduler** for sahkotin.fi: initial prefetch at setup, the daily 15:00 EET timer, and the lazy fetch inside `async_price` when the cache lacks an interval. Reuses the same `aiohttp` session.
 
 ## 9. Error handling & availability
 
 - Fetch failures → exponential backoff, stale cache served, `UpdateFailed` raised only when no data at all.
 - Sensor unavailable (unknown station) → coordinator marks entities unavailable, logs once per failure (not per poll).
 - Invalid sensor state (`unknown`/`unavailable`/non-numeric) → skipped row, not a crash (one warning per cause, not per poll).
-- The update interval may not exceed the price interval (15-minute prices need a poll every 15 minutes or less); the config flow rejects the combination.
+- The running interval is provisional: its row is priced once and replaced by the final row at the boundary, so a mid-interval figure can move backwards slightly when the interval closes.
 - Month rollover at 00:00 Helsinki time needs no reset: the current month is recomputed from the day records by month, and the previous month's days are retained as the archive (`previous_month`, `previous_month_effect`, `previous_month_weighted_average_price`, `previous_month_kwh` on the current-month sensors).
 - The current price is read from the price source for the interval being sampled, so the cheap-electricity sensors work right after a restart.
 - Setup raises `ConfigEntryNotReady` until the consumption sensor is an energy sensor; Home Assistant retries with growing intervals.
@@ -169,7 +172,7 @@ Validation happens in the flow (entity exists, sensor is numeric, tracking perio
 
 - `pytest`, **100% coverage gate**, `ty` strict, `ruff` check+format, `pip-audit`, `hassfest` — all in GitHub Actions.
 - Validation: real price + consumption fixtures per billing month, compared against the bill (`tests/fixtures/<month>.expected.json`; layout in `AGENTS.md` → Testing rules).
-- Edge tests: month boundary, DST shift, zero consumption, negative spot prices, backoff timing (fake clock), sensor `unknown` states.
+- Edge tests: month boundary, DST shift, zero consumption, negative spot prices, backoff timing (fake clock), sensor `unknown` states, the refresh triggers (threshold, 1 s cap, boundary re-arm after a failed refresh, a meter event without a reading).
 - Release: green CI on `main` → GitHub release / Marketplace update via the `manifest.json` version.
 
 ## 11. Decisions (confirmed)
@@ -182,9 +185,10 @@ Validation happens in the flow (entity exists, sensor is numeric, tracking perio
 6. **Python/HA floor: HA 2026.12 → Python ≥ 3.14.2.** Drives syntax, `ty` rules, `hassfest` version.
 7. **VAT basis: user-selectable, default VAT-inclusive (25.5 %, the `vat` flag)** so the sensors match the bill by default. Confirmed 2026-12-03.
 8. **Cheap ratio is relative, like the boolean:** `(weighted_avg − price) / abs(weighted_avg)` for any sign of the average, so the two cheap-electricity sensors never contradict each other (the earlier `weighted_avg ≤ 0` rule called any negative price fully cheap even when it sat above a negative average). Confirmed 2026-12-03.
-9. **Poll interval ≤ price interval:** a slower poll would lose 15-minute intervals, so the config flow rejects it. Confirmed 2026-12-03.
+9. **Poll interval ≤ price interval:** a slower poll would lose 15-minute intervals, so the config flow rejects it. Confirmed 2026-12-03. **Superseded by §11.15** (the boundary timer no longer loses intervals).
 10. **No backfill:** a fresh install counts from its first poll; nothing is read from the recorder or statistics. A restart restores the integration's own persisted day sums (§11.11). Confirmed 2026-12-03.
 11. **Daily sums, day-aligned windows:** periods are sums of Helsinki-day records persisted in the `Store`; a window of N days covers today and the N−1 days before it. Confirmed 2026-12-03.
 12. **Previous month as attributes** on the current-month sensors, not as extra sensors. Confirmed 2026-12-03.
 13. **`ConfigEntryNotReady` until the consumption sensor is usable** (an energy sensor). Confirmed 2026-12-03.
 14. **Sign follows the bill:** `kulutusvaikutus = weighted_average − average`, so a saving is negative, as on the bill (issue #1; reverses the original definition). Confirmed 2026-12-03.
+15. **Value trigger instead of a poll interval** (issue #7, 2026-12-04): `realtime | 1wh | 10wh | 100wh | 1kwh | price_period`, default `10wh`; the price-period boundary always refreshes; `realtime` is capped at one refresh per second; entries created before this carry `update_interval` and are migrated to `1kwh` (entry version 2). The running interval is published as a provisional row, so the sensors move between boundaries. Supersedes §11.9 (the old poll-slower-than-price rule).

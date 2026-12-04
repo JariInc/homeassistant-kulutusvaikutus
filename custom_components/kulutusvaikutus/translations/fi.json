@@ -12,7 +12,7 @@
           "vat": "Hinnat sisältävät ALV:n",
           "additional_periods": "Lisäjaksot",
           "tracking_period": "Halvan sähkön vertailujakso",
-          "update_interval": "Päivitysväli (minuuttia)"
+          "update_trigger": "Päivityksen liipaisin"
         }
       }
     },
@@ -21,7 +21,6 @@
       "entity_not_numeric": "Entiteetin tila ei ole numeerinen",
       "spot_entity_required": "Valitse pörssihintasensori, kun lähteenä on sensori",
       "tracking_not_additional": "Vertailujakson on oltava kuluva kuukausi tai jokin valituista lisäjaksoista",
-      "interval_too_long": "Päivitysväli saa olla enintään hintajakson pituinen (varttihinnoilla enintään 15 minuuttia)",
       "consumption_not_energy": "Valitse energiasensori (kWh tai Wh)"
     }
   },
@@ -55,13 +54,14 @@
         "60d": "Viimeiset 60 päivää"
       }
     },
-    "update_interval": {
+    "update_trigger": {
       "options": {
-        "1": "1 minuutti",
-        "5": "5 minuuttia",
-        "15": "15 minuuttia",
-        "30": "30 minuuttia",
-        "60": "60 minuuttia"
+        "realtime": "Jokaisella mittarin päivityksellä (reaaliaika)",
+        "1wh": "Joka 1 Wh",
+        "10wh": "Joka 10 Wh",
+        "100wh": "Joka 100 Wh",
+        "1kwh": "Joka 1 kWh",
+        "price_period": "Hintajakson vaihtuessa"
       }
     }
   },
@@ -117,13 +117,12 @@
           "vat": "Hinnat sisältävät ALV:n",
           "additional_periods": "Lisäjaksot",
           "tracking_period": "Halvan sähkön vertailujakso",
-          "update_interval": "Päivitysväli (minuuttia)"
+          "update_trigger": "Päivityksen liipaisin"
         }
       }
     },
     "error": {
-      "tracking_not_additional": "Vertailujakson on oltava kuluva kuukausi tai jokin valituista lisäjaksoista",
-      "interval_too_long": "Päivitysväli saa olla enintään hintajakson pituinen (varttihinnoilla enintään 15 minuuttia)"
+      "tracking_not_additional": "Vertailujakson on oltava kuluva kuukausi tai jokin valituista lisäjaksoista"
     }
   }
 }

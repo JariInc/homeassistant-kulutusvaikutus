@@ -1,10 +1,17 @@
 """The Kulutusvaikutus integration."""
 
+import logging
+
 from homeassistant.config_entries import ConfigEntryNotReady
 from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant
 
-from .const import CONF_CONSUMPTION_ENTITY_ID
+from .const import (
+    CONF_CONSUMPTION_ENTITY_ID,
+    CONF_UPDATE_TRIGGER,
+    LEGACY_CONF_UPDATE_INTERVAL,
+    LEGACY_INTERVAL_TRIGGER,
+)
 from .coordinator import (
     ConsumptionTracker,
     KulutusvaikutusConfigEntry,
@@ -13,6 +20,8 @@ from .coordinator import (
 )
 
 PLATFORMS = (Platform.SENSOR, Platform.BINARY_SENSOR)
+
+_LOGGER = logging.getLogger(__name__)
 
 
 async def async_setup_entry(
@@ -42,6 +51,24 @@ def _require_usable_sensors(
         raise ConfigEntryNotReady(
             f"Waiting for {entity_id} to be an energy (kWh or Wh) sensor"
         )
+
+
+async def async_migrate_entry(
+    hass: HomeAssistant, entry: KulutusvaikutusConfigEntry
+) -> bool:
+    """Replace the removed poll interval with the value trigger (issue #7)."""
+    if entry.version >= 2:
+        return True
+    options = dict(entry.options)
+    options.pop(LEGACY_CONF_UPDATE_INTERVAL, None)
+    options[CONF_UPDATE_TRIGGER] = LEGACY_INTERVAL_TRIGGER
+    hass.config_entries.async_update_entry(entry, options=options, version=2)
+    _LOGGER.info(
+        "Migrated %s: update_interval -> update_trigger=%s",
+        entry.title,
+        LEGACY_INTERVAL_TRIGGER,
+    )
+    return True
 
 
 async def _async_reload_on_options_change(

@@ -13,6 +13,7 @@ from homeassistant.util import dt as dt_util
 import pytest
 from pytest_homeassistant_custom_component.common import async_fire_time_changed
 
+from custom_components.kulutusvaikutus.calculation import interval_start
 from custom_components.kulutusvaikutus.const import (
     CONF_ADDITIONAL_PERIODS,
     CONF_CONSUMPTION_ENTITY_ID,
@@ -20,6 +21,7 @@ from custom_components.kulutusvaikutus.const import (
     CONF_SPOT_ENTITY_ID,
     CONF_SPOT_SOURCE,
     CONF_TRACKING_PERIOD,
+    CONF_UPDATE_TRIGGER,
     CONF_VAT,
     PERIOD_CURRENT_MONTH,
     SPOT_SOURCE_SENSOR,
@@ -97,17 +99,19 @@ def make_coordinator(
     return coordinator
 
 
-async def test_first_poll_only_opens_the_current_interval(
+async def test_first_poll_counts_the_running_interval_without_persisting_it(
     hass, mock_entry, monkeypatch
 ) -> None:
     coordinator = make_coordinator(hass, mock_entry, monkeypatch)
 
     await poll(coordinator, monkeypatch, T0 + timedelta(minutes=1), 100)
 
-    assert coordinator.data.periods[PERIOD_CURRENT_MONTH].intervals == 0
-    assert (
-        coordinator.data.current_price == PRICE
-    )  # the current interval's price, before any row exists
+    month = coordinator.data.periods[PERIOD_CURRENT_MONTH]
+    assert month.intervals == 1  # the running interval, nothing consumed yet
+    assert month.kwh == 0.0
+    assert month.weighted_average is None
+    assert coordinator._state()["days"] == []  # only finished intervals are persisted
+    assert coordinator.data.current_price == PRICE  # the running interval's price
     assert coordinator.data.price_source == "sahkotin"
     assert coordinator.data.previous_month is None
 
@@ -120,12 +124,12 @@ async def test_interval_is_finalized_at_the_next_boundary_with_the_meter_delta(
     await poll(coordinator, monkeypatch, T0 + timedelta(minutes=1), 100)
     await poll(
         coordinator, monkeypatch, T0 + timedelta(minutes=31), 101.5
-    )  # mid-interval poll changes nothing
-    assert coordinator.data.periods[PERIOD_CURRENT_MONTH].intervals == 0
+    )  # mid-interval poll only moves the running interval
+    assert coordinator.data.periods[PERIOD_CURRENT_MONTH].kwh == pytest.approx(1.5)
     await poll(coordinator, monkeypatch, T0 + HOUR + timedelta(minutes=1), 103.5)
 
     month = coordinator.data.periods[PERIOD_CURRENT_MONTH]
-    assert month.intervals == 1
+    assert month.intervals == 2  # the closed interval plus the running one
     assert month.kwh == pytest.approx(3.5)
     assert month.weighted_average == pytest.approx(PRICE)
     assert month.start == datetime(
@@ -133,7 +137,7 @@ async def test_interval_is_finalized_at_the_next_boundary_with_the_meter_delta(
     )  # the day the first row fell in
     assert month.end == T0
     assert coordinator.data.current_price == PRICE
-    assert coordinator.data.periods["7d"].intervals == 1
+    assert coordinator.data.periods["7d"].intervals == 2
 
 
 async def test_zero_consumption_still_counts_the_price(
@@ -174,8 +178,9 @@ async def test_unknown_reading_skips_the_interval_once(
     )  # no start reading
     await poll(coordinator, monkeypatch, T0 + 3 * HOUR + timedelta(minutes=1), 16)
 
-    assert coordinator.data.periods[PERIOD_CURRENT_MONTH].intervals == 1
-    assert coordinator.data.periods[PERIOD_CURRENT_MONTH].kwh == 3.0
+    month = coordinator.data.periods[PERIOD_CURRENT_MONTH]
+    assert month.intervals == 2  # the closed interval plus the running one
+    assert month.kwh == 3.0
     assert (
         caplog.text.count("No consumption reading") == 1
     )  # warned once, not per skipped interval
@@ -222,9 +227,9 @@ async def test_late_poll_finalizes_every_interval_that_ended(
     )  # three hours later
 
     month = coordinator.data.periods[PERIOD_CURRENT_MONTH]
-    assert month.intervals == 3
+    assert month.intervals == 4  # three closed intervals plus the running one
     assert month.kwh == 7.0
-    assert month.end == T0 + 2 * HOUR
+    assert month.end == T0 + 2 * HOUR  # the last closed interval
 
 
 async def test_unsupported_consumption_sensor_is_skipped_with_one_warning(
@@ -235,7 +240,8 @@ async def test_unsupported_consumption_sensor_is_skipped_with_one_warning(
     await poll(coordinator, monkeypatch, T0 + timedelta(minutes=1), 1)
     await poll(coordinator, monkeypatch, T0 + HOUR + timedelta(minutes=1), 2)
 
-    assert coordinator.data.periods[PERIOD_CURRENT_MONTH].intervals == 0
+    month = coordinator.data.periods[PERIOD_CURRENT_MONTH]
+    assert month.intervals == 0  # no usable reading, not even a running interval
     assert caplog.text.count("No consumption reading") == 1
 
 
@@ -252,8 +258,8 @@ async def test_quarter_hour_resolution_shortens_the_interval(
     await poll(coordinator, monkeypatch, T0 + HOUR + timedelta(minutes=1), 2)
 
     assert (
-        coordinator.data.periods[PERIOD_CURRENT_MONTH].intervals == 4
-    )  # T0, +15, +30, +45 minutes
+        coordinator.data.periods[PERIOD_CURRENT_MONTH].intervals == 5
+    )  # T0, +15, +30, +45 minutes closed, and the running one
     assert coordinator.data.periods[PERIOD_CURRENT_MONTH].kwh == 2.0
 
 
@@ -270,10 +276,12 @@ async def test_month_rollover_resets_the_current_month(
     )
 
     month = coordinator.data.periods[PERIOD_CURRENT_MONTH]
-    assert month.intervals == 1
+    assert (
+        month.intervals == 2
+    )  # the running interval plus the one closed after midnight
     assert month.kwh == 2.0
     assert month.start == september_end + HOUR
-    assert coordinator.data.periods["7d"].intervals == 2
+    assert coordinator.data.periods["7d"].intervals == 3
 
 
 async def test_sensor_spot_source_uses_the_latest_sample_of_the_interval(
@@ -362,7 +370,9 @@ async def test_previous_month_is_archived_after_a_rollover(
     )
 
     month = coordinator.data.periods[PERIOD_CURRENT_MONTH]
-    assert month.intervals == 1
+    assert (
+        month.intervals == 2
+    )  # the running interval plus the one closed after midnight
     assert month.kwh == 2.0
     assert month.start == datetime(2026, 10, 1, tzinfo=HELSINKI)
     previous = coordinator.data.previous_month
@@ -393,7 +403,7 @@ async def test_settings_come_from_the_entry(hass, mock_entry, monkeypatch) -> No
     coordinator = KulutusvaikutusCoordinator(hass, mock_entry)
     set_meter(hass, "energy")
 
-    assert coordinator.update_interval == timedelta(minutes=15)
+    assert coordinator.update_interval is None  # events and the boundary timer drive it
     await coordinator.async_refresh()
 
     assert coordinator.data.price_source == "sensor.spot"
@@ -611,5 +621,236 @@ async def test_debug_logs_one_line_per_poll_and_per_folded_interval(
     await poll(coordinator, monkeypatch, T0 + timedelta(minutes=1), 0)
     await poll(coordinator, monkeypatch, T0 + HOUR + timedelta(minutes=1), 2)
 
-    assert caplog.text.count("Poll at ") == 2
+    assert caplog.text.count("Refresh at ") == 2
     assert caplog.text.count("Folded ") == 1
+
+
+# The timer tests need moments in the future: the harness runs on the real clock.
+BASE = dt_util.utcnow().replace(minute=0, second=0, microsecond=0) + timedelta(hours=2)
+
+
+def count_refreshes(coordinator, monkeypatch) -> list[int]:
+    """Record how often the coordinator actually refreshes."""
+    calls: list[int] = []
+    original = coordinator.async_refresh
+
+    async def counted() -> None:
+        calls.append(1)
+        await original()
+
+    monkeypatch.setattr(coordinator, "async_refresh", counted)
+    return calls
+
+
+async def move_meter(hass, reading: float, moment: datetime, monkeypatch) -> None:
+    """Publish a meter reading at `moment` and let the listeners run."""
+    monkeypatch.setattr(dt_util, "utcnow", lambda: moment)
+    set_meter(hass, "energy", reading)
+    await hass.async_block_till_done()
+
+
+async def first_refresh(coordinator, hass, monkeypatch, reading: float = 0) -> None:
+    """One refresh at BASE, then the value and boundary triggers armed."""
+    await move_meter(hass, reading, BASE, monkeypatch)
+    await coordinator.async_refresh()
+    await coordinator.async_start()
+
+
+async def test_realtime_refreshes_per_event_but_at_most_once_a_second(
+    hass, mock_entry, monkeypatch
+) -> None:
+    coordinator = make_coordinator(
+        hass, mock_entry, monkeypatch, **{CONF_UPDATE_TRIGGER: "realtime"}
+    )
+    await first_refresh(coordinator, hass, monkeypatch)
+    try:
+        calls = count_refreshes(coordinator, monkeypatch)
+
+        for step in range(
+            1, 6
+        ):  # five events inside one second: too soon for another refresh
+            await move_meter(
+                hass, step, BASE + timedelta(seconds=0.1 * step), monkeypatch
+            )
+        assert calls == []
+
+        await move_meter(hass, 9, BASE + timedelta(seconds=1), monkeypatch)
+        assert calls == [1]  # the cap drops events, it does not starve the trigger
+    finally:
+        coordinator.async_stop()
+
+
+async def test_a_10wh_trigger_waits_for_the_threshold(
+    hass, mock_entry, monkeypatch
+) -> None:
+    coordinator = make_coordinator(hass, mock_entry, monkeypatch)
+    await first_refresh(coordinator, hass, monkeypatch, reading=100)
+    try:
+        calls = count_refreshes(coordinator, monkeypatch)
+
+        await move_meter(hass, 100.005, BASE + timedelta(seconds=30), monkeypatch)
+        await move_meter(hass, 100.009, BASE + timedelta(seconds=60), monkeypatch)
+        assert calls == []  # 5 Wh and 9 Wh are below the 10 Wh trigger
+
+        await move_meter(hass, 101, BASE + timedelta(seconds=90), monkeypatch)
+        assert calls == [1]
+    finally:
+        coordinator.async_stop()
+
+
+async def test_a_meter_reset_reaches_the_threshold(
+    hass, mock_entry, monkeypatch
+) -> None:
+    """The step is measured as an absolute change, so a meter reset cannot stall the trigger."""
+    coordinator = make_coordinator(hass, mock_entry, monkeypatch)
+    await first_refresh(coordinator, hass, monkeypatch, reading=500)
+    try:
+        calls = count_refreshes(coordinator, monkeypatch)
+
+        await move_meter(hass, 0, BASE + timedelta(seconds=30), monkeypatch)
+        assert calls == [1]
+    finally:
+        coordinator.async_stop()
+
+
+async def test_price_period_has_no_value_trigger_but_follows_the_price_period(
+    hass, mock_entry, monkeypatch
+) -> None:
+    coordinator = make_coordinator(
+        hass, mock_entry, monkeypatch, **{CONF_UPDATE_TRIGGER: "price_period"}
+    )
+    await first_refresh(coordinator, hass, monkeypatch)
+    try:
+        calls = count_refreshes(coordinator, monkeypatch)
+
+        await move_meter(hass, 1000, BASE + timedelta(seconds=30), monkeypatch)
+        assert calls == []  # no value trigger at all
+
+        monkeypatch.setattr(dt_util, "utcnow", lambda: BASE + HOUR)
+        async_fire_time_changed(hass, BASE + HOUR)
+        await hass.async_block_till_done()
+        assert calls == [1]  # the price-period turn always refreshes
+    finally:
+        coordinator.async_stop()
+
+
+async def test_the_price_sensor_always_triggers_a_refresh(
+    hass, mock_entry, monkeypatch
+) -> None:
+    """The price axis is not a value trigger: a price sensor change refreshes even for 1 kWh."""
+    mock_entry.add_to_hass(hass)
+    hass.config_entries.async_update_entry(
+        mock_entry,
+        data={
+            CONF_SPOT_SOURCE: SPOT_SOURCE_SENSOR,
+            CONF_SPOT_ENTITY_ID: "sensor.spot",
+            CONF_CONSUMPTION_ENTITY_ID: "sensor.meter",
+        },
+        options={**MOCK_OPTIONS, CONF_UPDATE_TRIGGER: "1kwh"},
+    )
+    set_meter(hass, "energy")
+    coordinator = KulutusvaikutusCoordinator(hass, mock_entry)
+    monkeypatch.setattr(coordinator, "_source", FakeSource())
+    hass.states.async_set("sensor.spot", "0.05")
+    await first_refresh(coordinator, hass, monkeypatch)
+    try:
+        calls = count_refreshes(coordinator, monkeypatch)
+
+        hass.states.async_set("sensor.spot", "0.06")
+        await hass.async_block_till_done()
+        assert calls == [1]
+    finally:
+        coordinator.async_stop()
+
+
+async def test_the_boundary_timer_closes_the_interval_and_rearms(
+    hass, mock_entry, monkeypatch
+) -> None:
+    coordinator = make_coordinator(hass, mock_entry, monkeypatch)
+    await first_refresh(coordinator, hass, monkeypatch)
+    try:
+        monkeypatch.setattr(dt_util, "utcnow", lambda: BASE + HOUR)
+        async_fire_time_changed(hass, BASE + HOUR)
+        await hass.async_block_till_done()
+        assert coordinator.data.periods[PERIOD_CURRENT_MONTH].intervals == 2
+
+        monkeypatch.setattr(dt_util, "utcnow", lambda: BASE + 2 * HOUR)
+        async_fire_time_changed(hass, BASE + 2 * HOUR)
+        await hass.async_block_till_done()
+        assert coordinator.data.periods[PERIOD_CURRENT_MONTH].intervals == 3
+    finally:
+        coordinator.async_stop()
+
+
+async def test_the_boundary_keeps_turning_when_the_refresh_fails(
+    hass, mock_entry, monkeypatch
+) -> None:
+    coordinator = make_coordinator(hass, mock_entry, monkeypatch)
+    await first_refresh(coordinator, hass, monkeypatch)
+    try:
+        original = coordinator._source.async_sample
+
+        async def sample(now: datetime) -> None:
+            raise RuntimeError("price source down")
+
+        monkeypatch.setattr(coordinator._source, "async_sample", sample)
+        monkeypatch.setattr(dt_util, "utcnow", lambda: BASE + HOUR)
+        async_fire_time_changed(hass, BASE + HOUR)
+        await hass.async_block_till_done()
+        assert coordinator.last_update_success is False
+
+        monkeypatch.setattr(coordinator._source, "async_sample", original)
+        monkeypatch.setattr(dt_util, "utcnow", lambda: BASE + 2 * HOUR)
+        async_fire_time_changed(hass, BASE + 2 * HOUR)
+        await hass.async_block_till_done()
+        assert coordinator.last_update_success is True  # the axis kept turning
+    finally:
+        coordinator.async_stop()
+
+
+async def test_the_armed_boundary_is_the_next_price_period(
+    hass, mock_entry, monkeypatch
+) -> None:
+    for options in ({}, {CONF_RESOLUTION: "15min"}):
+        coordinator = make_coordinator(hass, mock_entry, monkeypatch, **options)
+        moment = BASE + timedelta(minutes=17)
+        monkeypatch.setattr(dt_util, "utcnow", lambda moment=moment: moment)
+        assert (
+            coordinator._async_arm_boundary()
+            == interval_start(moment, coordinator._resolution) + coordinator._interval
+        )
+        coordinator.async_stop()
+
+
+async def test_stop_releases_the_triggers(hass, mock_entry, monkeypatch) -> None:
+    coordinator = make_coordinator(
+        hass, mock_entry, monkeypatch, **{CONF_UPDATE_TRIGGER: "realtime"}
+    )
+    await first_refresh(coordinator, hass, monkeypatch)
+    coordinator.async_stop()
+    coordinator.async_stop()  # stopping twice is harmless
+    calls = count_refreshes(coordinator, monkeypatch)
+
+    await move_meter(hass, 1000, BASE + timedelta(seconds=30), monkeypatch)
+    async_fire_time_changed(hass, BASE + HOUR)
+    await hass.async_block_till_done()
+    assert calls == []
+
+
+async def test_a_meter_event_without_a_reading_does_not_refresh(
+    hass, mock_entry, monkeypatch
+) -> None:
+    coordinator = make_coordinator(
+        hass, mock_entry, monkeypatch, **{CONF_UPDATE_TRIGGER: "realtime"}
+    )
+    await first_refresh(coordinator, hass, monkeypatch)
+    try:
+        calls = count_refreshes(coordinator, monkeypatch)
+
+        await move_meter(hass, 50, BASE + timedelta(minutes=5), monkeypatch)
+        monkeypatch.setattr(dt_util, "utcnow", lambda: BASE + timedelta(minutes=10))
+        set_meter(hass, "energy", "unknown")
+        await hass.async_block_till_done()
+        assert calls == [1]  # the numeric change refreshed, the unknown state did not
+    finally:
+        coordinator.async_stop()

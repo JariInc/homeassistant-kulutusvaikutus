@@ -26,9 +26,26 @@ class Resolution(StrEnum):
 
 DEFAULT_RESOLUTION = Resolution.HOURLY
 DEFAULT_VAT = True
-# Select options are strings in HA, so the interval is stored as "15", not 15.
-UPDATE_INTERVALS = ("1", "5", "15", "30", "60")
-DEFAULT_UPDATE_INTERVAL = "15"
+
+# Besides the price-period boundary, what refreshes the sensors: any meter change
+# (realtime), a change of at least the given kWh, or nothing at all (price_period).
+# The values double as translation keys, so they are lower case.
+CONF_UPDATE_TRIGGER = "update_trigger"
+TRIGGER_REALTIME = "realtime"
+TRIGGER_PRICE_PERIOD = "price_period"
+TRIGGER_KWH: dict[str, float | None] = {
+    TRIGGER_REALTIME: 0.0,
+    "1wh": 0.001,
+    "10wh": 0.01,
+    "100wh": 0.1,
+    "1kwh": 1.0,
+    TRIGGER_PRICE_PERIOD: None,
+}
+UPDATE_TRIGGERS = tuple(TRIGGER_KWH)
+DEFAULT_UPDATE_TRIGGER = "10wh"
+# Entries stored a poll interval before the trigger existed; async_migrate_entry maps them to this.
+LEGACY_CONF_UPDATE_INTERVAL = "update_interval"
+LEGACY_INTERVAL_TRIGGER = "1kwh"
 
 # Spot price source
 SPOT_SOURCE_SAHKOTIN = "sahkotin"
@@ -44,4 +61,3 @@ CONF_RESOLUTION = "resolution"
 CONF_VAT = "vat"
 CONF_ADDITIONAL_PERIODS = "additional_periods"
 CONF_TRACKING_PERIOD = "tracking_period"
-CONF_UPDATE_INTERVAL = "update_interval"

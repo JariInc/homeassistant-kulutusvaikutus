@@ -33,7 +33,7 @@ Exit: 100% coverage on `calculation.py`, CSV validation matches reference, no HA
 **Status: done 2026-12-03** (51 tests, 100 % coverage, hassfest green). Deviations found while building: HA 2026.10+ wants `probatio` schemas (not `voluptuous`), `async_setup_entry` must return `bool`, entity object ids are derived by HA from the English entity names, and the test harness `pytest-homeassistant-custom-component` pins the HA release it tests against (2026.10.4 today). The coordinator's sampling hook `_async_sample()` returns `None` until Phase 3 resolves prices and consumption.
 
 Files:
-- `config_flow.py` (UI wizard + options): spot source (sensor vs sahkotin), entity selectors, resolution (hourly/15min), VAT basis (default incl. 25.5 %), additional periods (default `[30]`), tracking period, update interval (1/5/15/30/60). Validation in flow.
+- `config_flow.py` (UI wizard + options): spot source (sensor vs sahkotin), entity selectors, resolution (hourly/15min), VAT basis (default incl. 25.5 %), additional periods (default `[30]`), tracking period, update trigger (`realtime`/`1wh`/`10wh`/`100wh`/`1kwh`/`price_period`). Validation in flow.
 - `sensor.py` (English ids: `consumption_effect`, `weighted_average_price`, `cheap_electricity_ratio`), `binary_sensor.py` (read-only `cheap_electricity`), `coordinator.py` + `__init__.py` (`async_setup_entry`/`async_unload_entry`, `runtime_data`).
 - Coordinator emits full period result set per poll; entities are `CoordinatorEntity`, state written once.
 - `translations/` (FI + EN) for English-id Finnish names.
@@ -58,6 +58,7 @@ Exit: 100% coverage on `prices.py`/`coordinator.py`; backoff path covered; no re
 
 - Month rollover (archive + reset aggregators), DST handling via `zoneinfo`, rehydration of sums from `Store` on restart.
 - Startup error budget: `UpdateFailed` only when no data at all; log-once per failure; unavailable → coordinator unavailable.
+- Refresh triggers replace the poll interval (issue #7): the meter's value trigger, the price-period boundary timer and the price sensor; the running interval is published as a provisional row.
 - Docs: `README.md` (install via the Marketplace, config walkthrough, sensor list), `manifest.json` version bump flow.
 
 Exit: cold-start test restores correct averages; manual HA soak test on Pi for 24h stable.

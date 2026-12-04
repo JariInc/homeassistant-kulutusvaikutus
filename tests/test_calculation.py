@@ -301,3 +301,14 @@ def test_interval_start_across_dst() -> None:
     assert interval_start(autumn, Resolution.HOURLY) == datetime.fromisoformat(
         "2026-10-25T00:00:00+00:00"
     )
+
+
+def test_the_boundary_step_holds_across_dst() -> None:
+    """The coordinator arms the next boundary by adding one interval in UTC, also on a DST night."""
+    for moment in (
+        datetime.fromisoformat("2026-03-29T03:30:00+03:00"),  # spring forward
+        datetime.fromisoformat("2026-10-25T03:30:00+02:00"),  # fall back
+    ):
+        start = interval_start(moment, Resolution.HOURLY)
+        step = start + timedelta(hours=1)
+        assert interval_start(step, Resolution.HOURLY) == step

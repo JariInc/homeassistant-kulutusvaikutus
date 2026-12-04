@@ -20,19 +20,19 @@ from .const import (
     CONF_SPOT_ENTITY_ID,
     CONF_SPOT_SOURCE,
     CONF_TRACKING_PERIOD,
-    CONF_UPDATE_INTERVAL,
+    CONF_UPDATE_TRIGGER,
     CONF_VAT,
     DEFAULT_ADDITIONAL_PERIODS,
     DEFAULT_RESOLUTION,
     DEFAULT_SPOT_SOURCE,
     DEFAULT_TRACKING_PERIOD,
-    DEFAULT_UPDATE_INTERVAL,
+    DEFAULT_UPDATE_TRIGGER,
     DEFAULT_VAT,
     DOMAIN,
     PERIOD_CURRENT_MONTH,
     SPOT_SOURCE_SAHKOTIN,
     SPOT_SOURCE_SENSOR,
-    UPDATE_INTERVALS,
+    UPDATE_TRIGGERS,
 )
 from .coordinator import KulutusvaikutusConfigEntry, energy_scale
 
@@ -42,7 +42,7 @@ _OPTION_KEYS = (
     CONF_VAT,
     CONF_ADDITIONAL_PERIODS,
     CONF_TRACKING_PERIOD,
-    CONF_UPDATE_INTERVAL,
+    CONF_UPDATE_TRIGGER,
 )
 
 
@@ -77,9 +77,6 @@ def _settings_error(user_input: Mapping[str, Any]) -> dict[str, str]:
         and tracking not in user_input[CONF_ADDITIONAL_PERIODS]
     ):
         return {CONF_TRACKING_PERIOD: "tracking_not_additional"}
-    longest_poll = 15 if user_input[CONF_RESOLUTION] == "15min" else 60
-    if int(user_input[CONF_UPDATE_INTERVAL]) > longest_poll:
-        return {CONF_UPDATE_INTERVAL: "interval_too_long"}
     return {}
 
 
@@ -151,15 +148,17 @@ def _settings_schema(defaults: Mapping[str, Any]) -> probatio.Schema:
                 default=defaults.get(CONF_TRACKING_PERIOD, DEFAULT_TRACKING_PERIOD),
             ): _select(list(ALL_PERIOD_IDS), CONF_TRACKING_PERIOD),
             probatio.Required(
-                CONF_UPDATE_INTERVAL,
-                default=defaults.get(CONF_UPDATE_INTERVAL, DEFAULT_UPDATE_INTERVAL),
-            ): _select(list(UPDATE_INTERVALS), CONF_UPDATE_INTERVAL),
+                CONF_UPDATE_TRIGGER,
+                default=defaults.get(CONF_UPDATE_TRIGGER, DEFAULT_UPDATE_TRIGGER),
+            ): _select(list(UPDATE_TRIGGERS), CONF_UPDATE_TRIGGER),
         }
     )
 
 
 class KulutusvaikutusConfigFlow(ConfigFlow, domain=DOMAIN):
     """Handle the Kulutusvaikutus config flow."""
+
+    VERSION = 2  # 2: update_interval replaced by update_trigger (issue #7)
 
     async def async_step_user(
         self, user_input: dict[str, Any] | None = None

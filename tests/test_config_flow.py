@@ -2,6 +2,7 @@
 
 from homeassistant import config_entries
 from homeassistant.data_entry_flow import FlowResultType
+import pytest
 
 from custom_components.kulutusvaikutus.const import (
     CONF_ADDITIONAL_PERIODS,
@@ -10,12 +11,13 @@ from custom_components.kulutusvaikutus.const import (
     CONF_SPOT_ENTITY_ID,
     CONF_SPOT_SOURCE,
     CONF_TRACKING_PERIOD,
-    CONF_UPDATE_INTERVAL,
+    CONF_UPDATE_TRIGGER,
     CONF_VAT,
     DOMAIN,
     PERIOD_CURRENT_MONTH,
     SPOT_SOURCE_SAHKOTIN,
     SPOT_SOURCE_SENSOR,
+    UPDATE_TRIGGERS,
 )
 from tests.conftest import MOCK_OPTIONS
 
@@ -126,7 +128,7 @@ async def test_options_flow_updates_settings(hass, mock_entry) -> None:
         **MOCK_OPTIONS,
         CONF_VAT: False,
         CONF_RESOLUTION: "15min",
-        CONF_UPDATE_INTERVAL: "15",  # 15-minute prices may not be polled more slowly
+        CONF_UPDATE_TRIGGER: "1kwh",
     }
     result = await hass.config_entries.options.async_configure(
         result["flow_id"], new_options
@@ -150,20 +152,6 @@ async def test_options_flow_rejects_unconfigured_tracking_period(
     assert result["type"] is FlowResultType.FORM
     assert result["errors"] == {CONF_TRACKING_PERIOD: "tracking_not_additional"}
     assert mock_entry.options[CONF_TRACKING_PERIOD] == PERIOD_CURRENT_MONTH
-
-
-async def test_poll_may_not_be_slower_than_15_minute_prices(hass, mock_entry) -> None:
-    hass.states.async_set("sensor.meter", "1", ENERGY)
-    result = await hass.config_entries.flow.async_init(
-        DOMAIN, context={"source": config_entries.SOURCE_USER}
-    )
-
-    result = await hass.config_entries.flow.async_configure(
-        result["flow_id"],
-        {**USER_INPUT, CONF_RESOLUTION: "15min", CONF_UPDATE_INTERVAL: "30"},
-    )
-
-    assert result["errors"] == {CONF_UPDATE_INTERVAL: "interval_too_long"}
 
 
 async def test_consumption_sensor_must_be_an_energy_sensor(hass) -> None:
@@ -194,3 +182,19 @@ async def test_a_watt_hour_meter_is_accepted(hass) -> None:
     )
 
     assert result["type"] is FlowResultType.CREATE_ENTRY
+
+
+@pytest.mark.parametrize("trigger", UPDATE_TRIGGERS)
+async def test_every_update_trigger_is_accepted(hass, trigger) -> None:
+    """The trigger replaces the old poll interval; none of its values is refused."""
+    hass.states.async_set("sensor.meter", "1", ENERGY)
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": config_entries.SOURCE_USER}
+    )
+
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {**USER_INPUT, CONF_UPDATE_TRIGGER: trigger}
+    )
+
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert result["options"][CONF_UPDATE_TRIGGER] == trigger

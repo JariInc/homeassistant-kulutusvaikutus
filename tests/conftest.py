@@ -13,7 +13,7 @@ from custom_components.kulutusvaikutus.const import (
     CONF_RESOLUTION,
     CONF_SPOT_SOURCE,
     CONF_TRACKING_PERIOD,
-    CONF_UPDATE_INTERVAL,
+    CONF_UPDATE_TRIGGER,
     CONF_VAT,
     DOMAIN,
     SPOT_SOURCE_SAHKOTIN,
@@ -26,7 +26,7 @@ MOCK_OPTIONS = {
     CONF_VAT: True,
     CONF_ADDITIONAL_PERIODS: ["7d", "30d"],
     CONF_TRACKING_PERIOD: "current_month",
-    CONF_UPDATE_INTERVAL: "15",
+    CONF_UPDATE_TRIGGER: "10wh",
 }
 
 
@@ -67,4 +67,5 @@ def mock_entry() -> MockConfigEntry:
             CONF_CONSUMPTION_ENTITY_ID: "sensor.meter",
         },
         options=MOCK_OPTIONS,
+        version=2,
     )
