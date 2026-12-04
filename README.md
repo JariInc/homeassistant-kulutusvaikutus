@@ -101,7 +101,7 @@ Loki löytyy kohdasta **Asetukset → Järjestelmä → Lokit** (tai `home-assis
 
 ## Kehitys
 
-Työskentelyohjeet ja komennot löytyvät tiedostosta `AGENTS.md`, arkkitehtuuri ja suunnittelupäätökset tiedostosta `ARCHITECTURE.md` sekä vaiheistus tiedostosta `IMPLEMENTATION.md`.
+Työskentelyohjeet ja komennot löytyvät tiedostosta `AGENTS.md` sekä arkkitehtuuri ja suunnittelupäätökset tiedostosta `ARCHITECTURE.md`.
 
 ```bash
 uv sync

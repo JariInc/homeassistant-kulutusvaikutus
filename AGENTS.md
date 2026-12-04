@@ -13,11 +13,11 @@ Kulutusvaikutus = simple average spot price subtracted from the consumption-weig
 Full detail in `ARCHITECTURE.md`. If unsure, prefer the behavior below.
 
 - **Definition:** `kulutusvaikutus = consumption-weighted average spot price − average spot price` per period, in €/kWh, signed as on the bill (negative = credit). Billing period is a full calendar month, resetting on the 1st (Europe/Helsinki).
-- **Sensors (per period):** consumption effect + consumption-weighted average price. Periods: current month (always) and configurable last 7/14/30/60 days (default additional period: 30).
+- **Sensors (per period):** consumption effect + consumption-weighted average price. Periods: current day and current month (always) plus configurable last 7/14/30/60 days (default additional period: 30).
 - **Cheap electricity:** boolean `true` when current spot price < tracking period's weighted average; numeric 0–1, where 0 = price ≥ weighted average and 1 = price below the weighted average by at least the average's own size (linear in between); the two never disagree.
 - **Spot price:** either a user-supplied HA sensor (numeric state, €/kWh) or fetched from [sahkotin.fi](https://sahkotin.fi/api) (fetch all available data, cache it, exponential backoff to 15 min, fetch tomorrow after 15:00 EET).
-- **Config options:** spot source (sensor vs. sahkotin.fi), price resolution (1h vs. 15min), VAT basis (incl. 25.5 % by default), additional periods, tracking period (one of additional or current month), update trigger (`realtime` / `1wh` / `10wh` / `100wh` / `1kwh` / `price_period`; a price-period turn always refreshes; the running interval shows as a provisional row).
-- **Raspberry Pi:** calculation must be efficient (incremental aggregation, no full re-scan per poll).
+- **Config options:** spot source (sensor vs. sahkotin.fi), price resolution (1h vs. 15min), price unit (`eur` €/kWh vs. `cent` c/kWh, display only), VAT basis (incl. 25.5 % by default), additional periods, tracking period (one of additional or current month), update trigger (`realtime` / `1wh` / `10wh` / `100wh` / `1kwh` / `price_period`; a price-period turn always refreshes; the running interval shows as a provisional row).
+- **Raspberry Pi:** calculation must be efficient (incremental aggregation, no full re-scan per refresh).
 
 ## Stack
 
@@ -33,15 +33,15 @@ Full detail in `ARCHITECTURE.md`. If unsure, prefer the behavior below.
 ## Code conventions
 
 - Async-first; HA integration code runs in HA's event loop. Never block it (no sync I/O, no `time.sleep`).
-- Use `DataUpdateCoordinator` for polling; one coordinator per config entry, shared by all sensors.
+- Use one `DataUpdateCoordinator` per config entry, shared by all sensors, as the single publisher of results; nothing polls on a timer — the refresh triggers are in `ARCHITECTURE.md` §8.
 - All external HTTP via `hass.helpers.aiohttp_client.async_get_clientsession(hass)`.
 - Config via `config_flow.py` (UI). Validate in the flow; `async_setup_entry` trusts the stored entry.
-- State lives in `entry.runtime_data`; persist only what must survive restart (price cache via `Store`).
+- State lives in `entry.runtime_data`; persist only what must survive restart (the price cache and the daily sums, both via `Store`).
 - Type everything: config entries, coordinator data, dataclasses for rows (timestamp, price, kWh).
-- Efficient math: O(n) incremental aggregation per interval. No re-reading of full history every poll on a Pi. Raspberry-Pi efficiency is a hard constraint.
+- Efficient math: O(n) incremental aggregation per interval. No re-reading of full history on a refresh. Raspberry-Pi efficiency is a hard constraint.
 - Timezone: `Europe/Helsinki`. Billing period = calendar month, reset on the 1st. Handle DST explicitly.
 
-## Layout (target) — see `ARCHITECTURE.md` §3 for responsibilities
+## Layout — see `ARCHITECTURE.md` §3 for responsibilities
 
 ```text
 custom_components/kulutusvaikutus/
@@ -49,15 +49,21 @@ custom_components/kulutusvaikutus/
   manifest.json    # hassfest-compliant
   config_flow.py   # UI setup + options
   const.py         # periods, units, keys
-  coordinator.py   # DataUpdateCoordinator
+  coordinator.py   # refresh triggers, interval folding, results
   prices.py        # sahkotin.fi client + backoff/cache
   calculation.py   # pure kulutusvaikutus math (no HA deps)
   sensor.py        # all SensorEntities
   binary_sensor.py   # cheap-electricity boolean (see ARCHITECTURE.md)
 tests/
+  conftest.py          # fixtures + the CSV loaders
+  fixtures/            # real bill validation triplets
   test_calculation.py  # pure math + CSV validation fixtures
-  test_prices.py
-  ...
+  test_prices.py       # sahkotin.fi client, backoff
+  test_coordinator.py  # triggers, interval folding, restart
+  test_sensor.py       # all entities (sensors and the binary sensor)
+  test_config_flow.py  # UI flows
+  test_init.py         # setup, unload, migration
+  test_translations.py # strings.json vs every locale
 .github/workflows/ci.yml
 ```
 
@@ -83,6 +89,7 @@ docker run --rm --security-opt label=disable -v "$PWD:/github/workspace" ghcr.io
 - HA tests use the `hass` / `enable_custom_integrations` fixtures from `pytest-homeassistant-custom-component`. Drive the coordinator like production does: patch `homeassistant.util.dt.utcnow`, publish the consumption sensor's state and refresh (helpers `poll()` / `make_coordinator()` / `FakeSource` in `tests/test_coordinator.py`); mock sahkotin.fi with `aioclient_mock` (first registration wins; recent dates, the client trims prices older than 60 days). The `Store` works in memory within a test but HA's delayed save never fires under `async_fire_time_changed`: call `coordinator.async_flush()` to persist before a cold-start check. HA's own setup-retry never completes in the harness: test `ConfigEntryNotReady` by removing and re-adding the entry.
 - Mock `aiohttp` and HA `Store`; test backoff timings with a fake clock, not real sleeps.
 - Test DST boundaries (March/October), month rollover, 15-min and hourly resolution, empty/zero-consumption windows.
+- The 24 h soak test on a Raspberry Pi is still outstanding.
 
 ## CI / release
 
@@ -99,7 +106,7 @@ docker run --rm --security-opt label=disable -v "$PWD:/github/workspace" ghcr.io
 
 - Do not add dependencies lightly: prefer HA built-ins and stdlib. Justify any new dep.
 - Do not change the public sensor names/units without a migration note.
-- When a piece of functionality is removed, delete it completely: no dead code, branches, config keys, translation strings, tests or docs may mention it afterwards (`grep -rni` the feature's name across `custom_components/`, `tests/`, `README.md`, `ARCHITECTURE.md` and `IMPLEMENTATION.md`), and revise the matching `ARCHITECTURE.md` §11 decision instead of leaving the old one standing.
+- When a piece of functionality is removed, delete it completely: no dead code, branches, config keys, translation strings, tests or docs may mention it afterwards (`grep -rni` the feature's name across `custom_components/`, `tests/`, `README.md` and `ARCHITECTURE.md`), and revise the matching `ARCHITECTURE.md` §11 decision instead of leaving the old one standing.
 - Do not do file or network I/O in `calculation.py`.
 - When a requirement in the summary above is ambiguous, implement the confirmed decision from `ARCHITECTURE.md` §11 (or the simplest HA-idiomatic option if none applies), and note the assumption in the PR.
 - No separate project-spec file exists; `AGENTS.md` + `ARCHITECTURE.md` together are the complete spec. Do not add or expect one.
