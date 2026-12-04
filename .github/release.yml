@@ -1,4 +1,8 @@
-# Groups for GitHub's auto-generated release notes; labels are optional and fall back to "Other".
+# Categories for GitHub's automatically generated release notes.
+# https://docs.github.com/en/repositories/releasing-projects-on-github/automatically-generated-release-notes
+# GitHub lists the pull requests merged since the previous tag; a pull request without one
+# of these labels falls back to "Other". Direct commits to main are not listed, so a change
+# that should show up in the notes goes through a pull request.
 changelog:
   categories:
     - title: Features
@@ -7,3 +11,5 @@ changelog:
       labels: ["fix"]
     - title: Documentation
       labels: ["docs"]
+    - title: Maintenance
+      labels: ["dependencies", "chore"]
