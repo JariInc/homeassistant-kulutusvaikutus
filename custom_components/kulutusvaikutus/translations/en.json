@@ -117,7 +117,7 @@
     "step": {
       "init": {
         "title": "Kulutusvaikutus options",
-        "description": "Resolution, VAT basis, periods and update interval.",
+        "description": "Resolution, VAT basis, periods and update trigger.",
         "data": {
           "resolution": "Price resolution",
           "vat": "Prices include VAT",

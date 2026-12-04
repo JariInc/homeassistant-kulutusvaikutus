@@ -1,6 +1,6 @@
 # Kulutusvaikutus – Home Assistant -integraatio
 
-**English summary.** This custom integration for Home Assistant calculates the Finnish electricity-contract *kulutusvaikutus* in real time: the billing month's consumption-weighted average spot price minus the simple average spot price, in €/kWh, signed as on the bill (negative = credit). It reads spot prices from sahkotin.fi (or your own price sensor) and consumption from an energy sensor, exposes the figures per billing month and for day-aligned windows (7/14/30/60 days) as sensors, and provides a "cheap electricity now" indicator. Install it from the Marketplace built into Home Assistant (*Settings → Marketplace → Add from a GitHub link*), select your price source and consumption sensor, and compare the values with your electricity bill. Requires Home Assistant 2026.12 or newer. The rest of this document is in Finnish.
+**English summary.** Home Assistant custom integration that calculates the Finnish electricity-contract *kulutusvaikutus* in real time and exposes it as sensors. The rest of this document is in Finnish.
 
 ## Mikä tämä on
 
@@ -13,7 +13,7 @@ Kulutusvaikutteisessa sähkösopimuksessa (ns. hybridisopimus) kiinteään perus
 
 ## Asennus
 
-[Marketplace](https://www.home-assistant.io/integrations/marketplace/) on osa Home Assistantia 2026.11 alkaen, joten erillistä asennusta ei tarvita:
+Voit asentaa integraation Home Assistantin Marketplacen kautta:
 
 1. Avaa **Asetukset → Marketplace**.
 2. Valitse **Add from a GitHub link** (*Add from link*) ja liitä osoitteeksi `https://github.com/JariInc/homeassistant-kulutusvaikutus`. Valitse tyypiksi *Integration*, jos Marketplace kysyy sitä. Oman repositorion lisääminen pyytää ensin yhdistämään GitHub-tilin.
