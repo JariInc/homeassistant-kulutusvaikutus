@@ -7,7 +7,8 @@
 Kulutusvaikutteisessa sähkösopimuksessa (ns. hybridisopimus) kiinteään perushintaan lisätään tai siitä vähennetään kuukausittainen *kulutusvaikutus*, joka määräytyy kulutuksen ajoituksen perusteella. Tämä integraatio laskee kulutusvaikutuksen reaaliajassa:
 
 - **Kulutusvaikutus** = `oma kulutuspainotettu keskihinta − pörssisähkön keskihinta` (`€/kWh`). Laskutuskausi on aina täysi kalenterikuukausi Suomen aikaa ja nollautuu kuun 1. päivänä.
-- **Liukuvat tarkastelujaksot:** kuluvan kuukauden rinnalle voi valita viimeiset 7, 14, 30 ja 60 vuorokautta (päivätasoisesti: kuluva päivä ja N−1 edellistä päivää).
+- **Kuluva päivä ja kuukausi:** kulutusvaikutus ja painotettu keskihinta lasketaan aina sekä kuluvalle päivälle (nollautuu keskiyöllä Suomen aikaa) että kuluvalle kalenterikuukaudelle.
+- **Liukuvat tarkastelujaksot:** näiden rinnalle voi valita viimeiset 7, 14, 30 ja 60 vuorokautta (päivätasoisesti: kuluva päivä ja N−1 edellistä päivää).
 - **Halvan sähkön ilmaisin:** kertoo reaaliajassa, alittaako nykyinen pörssihinta valitun vertailujakson painotetun keskihinnan – toisin sanoen, laskeeko sähkön käyttö juuri nyt omaa keskihintaasi.
 
 ## Asennus
@@ -49,7 +50,7 @@ Entiteettitunnukset (`entity_id`) muodostetaan englanniksi, ja näyttönimet mä
 | `sensor.kulutusvaikutus_cheap_electricity_ratio` | Sähkön edullisuussuhde `0–1`: `0`, kun nykyhinta on vähintään vertailujakson keskihinnan verran, ja `1`, kun hinta alittaa keskihinnan vähintään sen itseisarvon verran (positiivisella keskihinnalla `≤ 0 €/kWh`) |
 | `binary_sensor.kulutusvaikutus_cheap_electricity` | Halpa sähkö: päällä (`on`), kun nykyhinta alittaa vertailujakson painotetun keskihinnan |
 
-`<jakso>` on `current_month`, `last_7_days`, `last_14_days`, `last_30_days` tai `last_60_days`.
+`<jakso>` on `current_day` (kuluva päivä), `current_month` (kuluva kuukausi), `last_7_days`, `last_14_days`, `last_30_days` tai `last_60_days`. Kuluva päivä ja kuluva kuukausi ovat aina mukana; 7/14/30/60 päivän jaksot valitaan asetuksista.
 
 Lisäattribuutit:
 - **Jaksoanturit:** `period_start`, `period_end`, `period_kwh`, `intervals`, `resolution`, `vat_included`, `price_source`, `last_update`.

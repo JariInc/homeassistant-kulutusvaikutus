@@ -36,6 +36,7 @@ from .const import (
     CONF_VAT,
     DEFAULT_UPDATE_TRIGGER,
     DOMAIN,
+    PERIOD_CURRENT_DAY,
     PERIOD_CURRENT_MONTH,
     PERIOD_DAYS,
     PERIOD_PREVIOUS_MONTH,
@@ -198,6 +199,7 @@ class KulutusvaikutusCoordinator(DataUpdateCoordinator[KulutusvaikutusData]):
         self.entry = entry
         self.period_ids: list[str] = [
             PERIOD_CURRENT_MONTH,
+            PERIOD_CURRENT_DAY,
             *entry.options[CONF_ADDITIONAL_PERIODS],
         ]
         self._resolution = Resolution(entry.options[CONF_RESOLUTION])
@@ -435,7 +437,12 @@ class KulutusvaikutusCoordinator(DataUpdateCoordinator[KulutusvaikutusData]):
     def _retire(self, today: date) -> None:
         """Forget days that neither the longest window nor the previous-month archive needs."""
         longest = max(
-            (PERIOD_DAYS[period] for period in self.period_ids[1:]), default=0
+            (
+                PERIOD_DAYS[period]
+                for period in self.period_ids
+                if period in PERIOD_DAYS
+            ),
+            default=0,
         )
         window_start = today - timedelta(days=longest - 1) if longest else today
         previous_month_first = (today.replace(day=1) - timedelta(days=1)).replace(day=1)
@@ -486,10 +493,12 @@ class KulutusvaikutusCoordinator(DataUpdateCoordinator[KulutusvaikutusData]):
         )
 
     def _days_of(self, period: str, today: date) -> list[date]:
-        """The days a period covers right now: the calendar month, or today plus the N-1 days before it."""
+        """The days a period covers right now: today, the calendar month, or today plus the N-1 days before it."""
         covered = self._days.keys() | (
             {self._partial_day} if self._partial_day else set()
         )
+        if period == PERIOD_CURRENT_DAY:
+            return [today] if today in covered else []
         if period == PERIOD_CURRENT_MONTH:
             month = today.strftime("%Y-%m")
             return sorted(day for day in covered if day.strftime("%Y-%m") == month)

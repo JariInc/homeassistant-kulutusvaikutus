@@ -22,7 +22,7 @@ from tests.test_coordinator import set_meter
 SENSOR_KEYS = [
     f"{value}_{period}"
     for value in ("consumption_effect", "weighted_average_price")
-    for period in ("current_month", "7d", "30d")
+    for period in ("current_month", "current_day", "7d", "30d")
 ] + ["cheap_electricity_ratio"]
 
 
@@ -43,6 +43,7 @@ async def test_setup_and_unload(hass, mock_entry, aioclient_mock) -> None:
     assert isinstance(mock_entry.runtime_data, KulutusvaikutusRuntimeData)
     assert mock_entry.runtime_data.coordinator.period_ids == [
         "current_month",
+        "current_day",
         "7d",
         "30d",
     ]
@@ -63,7 +64,12 @@ async def test_setup_and_unload(hass, mock_entry, aioclient_mock) -> None:
         [
             f"{value}_{label}"
             for value in ("consumption_effect", "weighted_average_price")
-            for label in ("current_month", "last_7_days", "last_30_days")
+            for label in (
+                "current_month",
+                "current_day",
+                "last_7_days",
+                "last_30_days",
+            )
         ]
         + ["cheap_electricity_ratio", "cheap_electricity"]
     )

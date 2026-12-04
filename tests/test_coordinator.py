@@ -23,6 +23,7 @@ from custom_components.kulutusvaikutus.const import (
     CONF_TRACKING_PERIOD,
     CONF_UPDATE_TRIGGER,
     CONF_VAT,
+    PERIOD_CURRENT_DAY,
     PERIOD_CURRENT_MONTH,
     SPOT_SOURCE_SENSOR,
     TIME_ZONE,
@@ -409,7 +410,7 @@ async def test_settings_come_from_the_entry(hass, mock_entry, monkeypatch) -> No
     assert coordinator.data.price_source == "sensor.spot"
     assert coordinator.data.vat is False
     assert coordinator.data.resolution == "15min"
-    assert list(coordinator.data.periods) == [PERIOD_CURRENT_MONTH]
+    assert list(coordinator.data.periods) == [PERIOD_CURRENT_MONTH, PERIOD_CURRENT_DAY]
 
 
 async def test_start_prefetches_and_schedules_a_daily_fetch(
@@ -854,3 +855,52 @@ async def test_a_meter_event_without_a_reading_does_not_refresh(
         assert calls == [1]  # the numeric change refreshed, the unknown state did not
     finally:
         coordinator.async_stop()
+
+
+async def test_the_day_period_holds_only_today(hass, mock_entry, monkeypatch) -> None:
+    """The current-day figures track today's rows; the month keeps the days before them."""
+    coordinator = make_coordinator(hass, mock_entry, monkeypatch)
+    before_midnight = datetime(2026, 9, 30, 20, tzinfo=UTC)  # 23:00 Helsinki
+
+    await poll(coordinator, monkeypatch, before_midnight + timedelta(minutes=1), 0)
+    await poll(
+        coordinator, monkeypatch, before_midnight + HOUR + timedelta(minutes=1), 2
+    )
+    await poll(
+        coordinator, monkeypatch, before_midnight + 2 * HOUR + timedelta(minutes=1), 3
+    )
+
+    day = coordinator.data.periods[PERIOD_CURRENT_DAY]
+    month = coordinator.data.periods[PERIOD_CURRENT_MONTH]
+    assert day.start == datetime(2026, 10, 1, tzinfo=HELSINKI)
+    assert day.kwh == pytest.approx(1.0)  # only the row closed after midnight
+    assert day.intervals == 2  # that row plus the running interval
+    assert month.kwh == pytest.approx(1.0)  # October, like the day
+    assert coordinator.data.previous_month is not None
+    assert coordinator.data.previous_month.kwh == pytest.approx(
+        2.0
+    )  # September's last hour
+
+
+async def test_the_day_period_is_empty_on_a_fresh_day(
+    hass, mock_entry, monkeypatch
+) -> None:
+    coordinator = make_coordinator(hass, mock_entry, monkeypatch)
+    before_midnight = datetime(2026, 9, 30, 20, tzinfo=UTC)  # 23:00 Helsinki
+
+    await poll(coordinator, monkeypatch, before_midnight + timedelta(minutes=1), 0)
+    await poll(
+        coordinator, monkeypatch, before_midnight + HOUR + timedelta(minutes=1), 1
+    )
+
+    day = coordinator.data.periods[PERIOD_CURRENT_DAY]
+    assert day.kwh == 0.0  # only the interval that just opened, nothing consumed yet
+    assert day.weighted_average is None
+    assert day.effect is None
+    assert (
+        coordinator.data.periods[PERIOD_CURRENT_MONTH].kwh == 0.0
+    )  # October has no row yet
+    assert coordinator.data.previous_month is not None
+    assert coordinator.data.previous_month.kwh == pytest.approx(
+        1.0
+    )  # September's last hour

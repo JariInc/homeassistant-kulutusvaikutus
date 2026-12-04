@@ -70,6 +70,9 @@
       "consumption_effect_current_month": {
         "name": "Consumption effect (current month)"
       },
+      "consumption_effect_current_day": {
+        "name": "Consumption effect (current day)"
+      },
       "consumption_effect_7d": {
         "name": "Consumption effect (last 7 days)"
       },
@@ -84,6 +87,9 @@
       },
       "weighted_average_price_current_month": {
         "name": "Weighted average price (current month)"
+      },
+      "weighted_average_price_current_day": {
+        "name": "Weighted average price (current day)"
       },
       "weighted_average_price_7d": {
         "name": "Weighted average price (last 7 days)"

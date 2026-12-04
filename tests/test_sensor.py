@@ -42,7 +42,7 @@ async def setup_entry(
         entity.unique_id.removeprefix(f"{mock_entry.entry_id}-"): entity.entity_id
         for entity in er.async_entries_for_config_entry(registry, mock_entry.entry_id)
     }
-    assert len(ids) == 8
+    assert len(ids) == 10
     return mock_entry.runtime_data.coordinator, ids
 
 

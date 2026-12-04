@@ -7,8 +7,9 @@ DOMAIN = "kulutusvaikutus"
 # Billing months, DST and interval boundaries are all defined in Helsinki time.
 TIME_ZONE = "Europe/Helsinki"
 
-# Billing periods: the current calendar month always, plus rolling windows the user adds.
+# Billing periods: the current calendar month and today always, plus rolling windows the user adds.
 PERIOD_CURRENT_MONTH = "current_month"
+PERIOD_CURRENT_DAY = "current_day"
 # The month before the current one, kept as an archive (ARCHITECTURE.md §9).
 PERIOD_PREVIOUS_MONTH = "previous_month"
 PERIOD_DAYS = {"7d": 7, "14d": 14, "30d": 30, "60d": 60}

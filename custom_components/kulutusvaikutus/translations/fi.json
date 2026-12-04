@@ -70,6 +70,9 @@
       "consumption_effect_current_month": {
         "name": "Kulutusvaikutus (kuluva kuukausi)"
       },
+      "consumption_effect_current_day": {
+        "name": "Kulutusvaikutus (kuluva päivä)"
+      },
       "consumption_effect_7d": {
         "name": "Kulutusvaikutus (viimeiset 7 päivää)"
       },
@@ -84,6 +87,9 @@
       },
       "weighted_average_price_current_month": {
         "name": "Painotettu keskihinta (kuluva kuukausi)"
+      },
+      "weighted_average_price_current_day": {
+        "name": "Painotettu keskihinta (kuluva päivä)"
       },
       "weighted_average_price_7d": {
         "name": "Painotettu keskihinta (viimeiset 7 päivää)"
