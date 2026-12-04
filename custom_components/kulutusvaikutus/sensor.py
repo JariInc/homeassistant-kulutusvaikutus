@@ -91,6 +91,7 @@ class KulutusvaikutusPeriodSensor(
     _attr_has_entity_name = True
     _attr_native_unit_of_measurement = _UNIT
     _attr_state_class = SensorStateClass.MEASUREMENT
+    _attr_suggested_display_precision = 4  # a hundredth of a cent per kWh
     _attr_icon = "mdi:calculator-variant"
 
     def __init__(
@@ -143,6 +144,7 @@ class KulutusvaikutusCheapRatioSensor(
     _attr_has_entity_name = True
     _attr_translation_key = "cheap_electricity_ratio"
     _attr_state_class = SensorStateClass.MEASUREMENT
+    _attr_suggested_display_precision = 3
     _attr_icon = "mdi:scale-balance"
 
     def __init__(self, coordinator: KulutusvaikutusCoordinator) -> None:

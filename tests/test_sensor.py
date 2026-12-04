@@ -4,6 +4,7 @@ from datetime import UTC, datetime, timedelta
 from zoneinfo import ZoneInfo
 
 from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers.entity_component import DATA_INSTANCES
 from homeassistant.util import dt as dt_util
 import pytest
 
@@ -207,3 +208,25 @@ async def test_previous_month_attributes_are_null_before_a_rollover(
         ]
         is None
     )
+
+
+async def test_display_precision_fits_the_number(
+    hass, mock_entry, aioclient_mock, monkeypatch
+) -> None:
+    """€/kWh sensors show a hundredth of a cent, the 0 to 1 ratio three decimals; the states keep full precision."""
+    coordinator, ids = await setup_entry(hass, mock_entry, aioclient_mock)
+    await poll(coordinator, monkeypatch, T0 + HOUR / 60, 0)
+    await poll(coordinator, monkeypatch, T0 + HOUR + HOUR / 60, 1)
+    await hass.async_block_till_done()
+    component = hass.data[DATA_INSTANCES]["sensor"]
+
+    effect = component.get_entity(ids["consumption_effect_current_month"])
+    weighted = component.get_entity(ids["weighted_average_price_current_month"])
+    ratio = component.get_entity(ids["cheap_electricity_ratio"])
+    assert effect is not None and weighted is not None and ratio is not None
+    assert effect.suggested_display_precision == 4
+    assert weighted.suggested_display_precision == 4
+    assert ratio.suggested_display_precision == 3
+    assert hass.states.get(ids["cheap_electricity_ratio"]).state == str(
+        coordinator.data.cheap_ratio
+    )  # displayed rounded, stored as computed
