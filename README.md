@@ -4,23 +4,33 @@
 
 ## Mikä tämä on
 
-Kulutusvaikutteisessa sähkösopimuksessa (ns. hybridisopimus) kiinteään perushintaan lisätään tai siitä vähennetään kuukausittainen *kulutusvaikutus*, joka määräytyy kulutuksen ajoituksen perusteella. Tämä integraatio laskee kulutusvaikutuksen reaaliajassa:
+Kulutusvaikutteisessa sähkösopimuksessa (ns. hybridisopimus) kiinteään perushintaan lisätään tai siitä vähennetään kuukausittainen *kulutusvaikutus*, joka määräytyy kulutuksen ajoituksen perusteella. Tämä integraatio laskee kulutusvaikutuksen reaaliajassa ja tarjoaa apusensoreita kulutuksen optimointiin:
 
 - **Kulutusvaikutus** = `oma kulutuspainotettu keskihinta − pörssisähkön keskihinta` (`€/kWh`). Laskutuskausi on aina täysi kalenterikuukausi Suomen aikaa ja nollautuu kuun 1. päivänä.
-- **Kuluva päivä ja kuukausi:** kulutusvaikutus ja painotettu keskihinta lasketaan aina sekä kuluvalle päivälle (nollautuu keskiyöllä Suomen aikaa) että kuluvalle kalenterikuukaudelle.
-- **Liukuvat tarkastelujaksot:** näiden rinnalle voi valita viimeiset 7, 14, 30 ja 60 vuorokautta (päivätasoisesti: kuluva päivä ja N−1 edellistä päivää).
+- **Kuluva päivä ja kuukausi:** kulutusvaikutus ja painotettu keskihinta lasketaan aina sekä kuluvalle päivälle että kuluvalle kalenterikuukaudelle.
+- **Liukuvat tarkastelujaksot:** näiden rinnalle voi valita viimeiset 7, 14, 30 ja 60 vuorokautta.
 - **Halvan sähkön ilmaisin:** kertoo reaaliajassa, alittaako nykyinen pörssihinta valitun vertailujakson painotetun keskihinnan – toisin sanoen, laskeeko sähkön käyttö juuri nyt omaa keskihintaasi.
+
+### Kulutusvaikutteisia sähkösopimuksia
+
+Kulutusvaikutteisia sähkösopimuksia ovat esim:
+
+- Fortum Duo
+- Helen Välkkysähkö
+- Oomi Jousto
+
+Tarkempi hintavertailu ja lisää vaihtoehtoja löytyy sivulta [sahko.oik.ee](https://sahko.oik.ee/fi).
 
 ## Asennus
 
-Voit asentaa integraation Home Assistantin Marketplacen kautta:
+Voit asentaa integraation [Home Assistant Marketplacen](https://www.home-assistant.io/integrations/marketplace/) kautta:
 
 1. Avaa **Asetukset → Marketplace**.
-2. Valitse **Add from a GitHub link** (*Add from link*) ja liitä osoitteeksi `https://github.com/JariInc/homeassistant-kulutusvaikutus`. Valitse tyypiksi *Integration*, jos Marketplace kysyy sitä. Oman repositorion lisääminen pyytää ensin yhdistämään GitHub-tilin.
+2. Valitse **Lisää linkistä** (*Add from link*) ja liitä osoitteeksi `https://github.com/JariInc/homeassistant-kulutusvaikutus`. Oman repositorion lisääminen pyytää ensin yhdistämään GitHub-tilin.
 3. Asenna *Kulutusvaikutus* listauksesta (*Install*).
 4. Käynnistä Home Assistant uudelleen, jos Home Assistant pyytää sitä.
 
-Vaatimukset: Home Assistant 2026.12 tai uudempi (Python ≥ 3.14.2). Integraatio ei asenna ulkoisia lisäkirjastoja.
+Vaatimukset: Home Assistant 2026.12 tai uudempi.
 
 ## Käyttöönotto
 
@@ -30,13 +40,13 @@ Avaa *Asetukset → Laitteet ja palvelut → Lisää integraatio* ja hae *Kulutu
 |---|---|---|
 | Pörssihinnan lähde | `sahkotin.fi` (maksuton rajapinta ei-kaupalliseen käyttöön, Nord Pool -hinnat) tai oma Home Assistant -sensori (`€/kWh`) | `sahkotin.fi` |
 | Pörssihintasensori | Oma hintasensori (`€/kWh`); pakollinen, kun lähteeksi on valittu sensori | – |
-| Kulutussensori | Kumulatiivinen energiamittari (`kWh` / `Wh`, `device_class: energy`); muu sensori hylätään jo asennuslomakkeella | – |
+| Kulutussensori | Kumulatiivinen energiamittari (`kWh` / `Wh`, `device_class: energy`) | – |
 | Hinnan tarkkuus | Tuntihinta tai varttihinta (15 min) | Tuntihinta |
 | Hinnan yksikkö | Näyttääkö hintasensorit arvot euroina (`€/kWh`) vai sentteinä (`c/kWh`) kilowattitunnilta; sama yksikkö koskee myös anturien hintatietoja | `€/kWh` |
 | Hinnat sisältävät ALV:n | Lisää `sahkotin.fi`-hintoihin 25,5 %:n arvonlisäveron, jolloin luvut vastaavat kuluttajan sähkölaskua | Kyllä |
 | Lisäjaksot | Kuluvan kuukauden lisäksi luotavat tarkastelujaksot (7 / 14 / 30 / 60 päivää) | 30 päivää |
 | Halvan sähkön vertailujakso | Kuluva kuukausi tai jokin valituista lisäjaksoista | Kuluva kuukausi |
-| Päivityksen liipaisin | Milloin arvot lasketaan uudelleen: `realtime` (jokaisella mittarin päivityksellä, enintään kerran sekunnissa), `1wh`, `10wh`, `100wh`, `1kwh` (kun mittarilukema on muuttunut vähintään sen verran) tai `price_period` (vain hintajakson vaihtuessa). Hintajakson vaihtuessa arvot päivittyvät aina | `10wh` |
+| Päivityksen liipaisin | Milloin arvot lasketaan uudelleen: `realtime` (jokaisella mittarin päivityksellä, enintään kerran sekunnissa), `1 Wh`, `10 Wh`, `100 Wh`, `1 kWh` (kun mittarilukema on muuttunut vähintään sen verran) tai `price_period` (vain hintajakson vaihtuessa). Hintajakson vaihtuessa arvot päivittyvät aina | `10 Wh` |
 
 Hinnan tarkkuutta, ALV-valintaa, lisäjaksoja, vertailujaksoa ja päivityksen liipaisinta voi muuttaa jälkikäteen integraation asetuksista (*Määritä*). Hintalähteen tai kulutussensorin vaihtaminen edellyttää integraation poistamista ja lisäämistä uudelleen.
 
