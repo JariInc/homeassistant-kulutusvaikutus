@@ -2,13 +2,18 @@
 
 from datetime import UTC, datetime, timedelta
 
+from homeassistant.util import dt as dt_util
 import pytest
+from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.kulutusvaikutus.const import (
     CONF_RESOLUTION,
     CONF_SPOT_ENTITY_ID,
     CONF_SPOT_SOURCE,
+    CONF_VAT,
+    DOMAIN,
     SPOT_SOURCE_SENSOR,
+    Resolution,
 )
 from custom_components.kulutusvaikutus.prices import (
     SAHKOTIN_URL,
@@ -20,6 +25,7 @@ from custom_components.kulutusvaikutus.prices import (
 from tests.conftest import MOCK_OPTIONS
 
 T0 = datetime(2026, 9, 1, 10, tzinfo=UTC)
+HOUR = timedelta(hours=1)
 
 
 def row(moment: datetime, value: float) -> dict[str, object]:
@@ -35,10 +41,14 @@ def row(moment: datetime, value: float) -> dict[str, object]:
 def make_source(hass, mock_entry, clock: list[datetime], **options) -> SahkotinSource:
     """A source on an entry with hourly prices unless `options` say otherwise."""
     mock_entry.add_to_hass(hass)
-    hass.config_entries.async_update_entry(
-        mock_entry, options={**MOCK_OPTIONS, **options}
+    merged = {**MOCK_OPTIONS, **options}
+    hass.config_entries.async_update_entry(mock_entry, options=merged)
+    return SahkotinSource(
+        hass,
+        Resolution(merged[CONF_RESOLUTION]),
+        bool(merged[CONF_VAT]),
+        now=lambda: clock[0],
     )
-    return SahkotinSource(hass, mock_entry, now=lambda: clock[0])
 
 
 def requests(aioclient_mock) -> list[dict[str, str]]:
@@ -265,3 +275,71 @@ async def test_an_unusable_spot_sensor_is_reported_once(
     await source.async_sample(T0 + timedelta(minutes=10))  # the entity is gone now
 
     assert caplog.text.count("has no numeric state") == 1
+
+
+async def test_entries_with_the_same_configuration_share_the_cache(
+    hass, mock_entry, aioclient_mock
+) -> None:
+    """Two instances with the same resolution and VAT basis fetch the prices once."""
+    now = dt_util.utcnow().replace(minute=0, second=0, microsecond=0) - HOUR
+    aioclient_mock.get(SAHKOTIN_URL, json={"prices": [row(now, 100)]})
+    mock_entry.add_to_hass(hass)
+    other = MockConfigEntry(
+        domain=DOMAIN,
+        data=dict(mock_entry.data),
+        options=dict(MOCK_OPTIONS),
+        version=2,
+    )
+    other.add_to_hass(hass)
+
+    first = create_price_source(hass, mock_entry)
+    second = create_price_source(hass, other)
+
+    assert first is second  # one cache, one backoff, one prefetch stream
+    assert await first.async_price(now) == pytest.approx(0.1)
+    assert await second.async_price(now) == pytest.approx(0.1)
+    assert len(requests(aioclient_mock)) == 1
+
+
+async def test_a_different_configuration_gets_its_own_source(
+    hass, mock_entry, aioclient_mock
+) -> None:
+    """Prices differ by VAT basis and by resolution, so those caches are separate."""
+    mock_entry.add_to_hass(hass)
+    no_vat = MockConfigEntry(
+        domain=DOMAIN,
+        data=dict(mock_entry.data),
+        options={**MOCK_OPTIONS, CONF_VAT: False},
+        version=2,
+    )
+    no_vat.add_to_hass(hass)
+    quarter = MockConfigEntry(
+        domain=DOMAIN,
+        data=dict(mock_entry.data),
+        options={**MOCK_OPTIONS, CONF_RESOLUTION: "15min"},
+        version=2,
+    )
+    quarter.add_to_hass(hass)
+
+    sources = {
+        create_price_source(hass, entry) for entry in (mock_entry, no_vat, quarter)
+    }
+
+    assert len(sources) == 3
+
+
+async def test_the_shared_cache_is_persisted_per_configuration(
+    hass, mock_entry, aioclient_mock
+) -> None:
+    """A new source with the same flags reads the rows the previous one saved."""
+    aioclient_mock.get(SAHKOTIN_URL, json={"prices": [row(T0, 100)]})
+    clock = [T0]
+    source = make_source(hass, mock_entry, clock)
+    assert await source.async_price(T0) == pytest.approx(0.1)
+
+    restarted = SahkotinSource(
+        hass, Resolution.HOURLY, True, now=lambda: T0 + timedelta(minutes=5)
+    )
+
+    assert await restarted.async_price(T0) == pytest.approx(0.1)
+    assert len(requests(aioclient_mock)) == 1  # served from the saved cache

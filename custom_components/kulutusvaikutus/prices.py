@@ -15,6 +15,7 @@ from homeassistant.core import HomeAssistant, State
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
+from homeassistant.util.hass_dict import HassKey
 
 from .calculation import interval_start
 from .const import (
@@ -94,21 +95,25 @@ class SahkotinSource:
     def __init__(
         self,
         hass: HomeAssistant,
-        entry: ConfigEntry[Any],
+        resolution: Resolution,
+        vat: bool,
         *,
         session: Any | None = None,
         now: Callable[[], datetime] = dt_util.utcnow,
     ) -> None:
         """Use the HA aiohttp session and the real clock unless told otherwise."""
         self._hass = hass
-        self._resolution = Resolution(entry.options[CONF_RESOLUTION])
-        self._vat: bool = entry.options[CONF_VAT]
+        self._resolution = resolution
+        self._vat = vat
         self._session = (
             session if session is not None else async_get_clientsession(hass)
         )
         self._now = now
+        # Every entry with the same resolution and VAT basis shares this cache.
         self._store: Store[_PriceCache] = Store(
-            hass, _PRICE_STORE_VERSION, f"{DOMAIN}_{entry.entry_id}_prices"
+            hass,
+            _PRICE_STORE_VERSION,
+            f"{DOMAIN}_prices_{resolution.value}_{'vat' if vat else 'novat'}",
         )
         self._prices: dict[datetime, float] = {}
         self._loaded = False
@@ -252,14 +257,28 @@ class SensorSource:
         return self._samples.get(interval)
 
 
+# One sahkotin.fi source per (resolution, VAT basis), shared by all config entries.
+DATA_PRICE_SOURCES: HassKey[dict[tuple[Resolution, bool], SahkotinSource]] = HassKey(
+    f"{DOMAIN}_price_sources"
+)
+
+
 def create_price_source(hass: HomeAssistant, entry: ConfigEntry[Any]) -> PriceSource:
-    """The source the entry is configured for."""
+    """The source the entry is configured for.
+
+    The sahkotin.fi cache is shared by every entry with the same resolution and VAT
+    basis, so several instances cost one cache, one prefetch and one backoff.
+    """
     if entry.data[CONF_SPOT_SOURCE] == SPOT_SOURCE_SENSOR:
         return SensorSource(hass, entry)
     assert (
         entry.data.get(CONF_SPOT_SOURCE, SPOT_SOURCE_SAHKOTIN) == SPOT_SOURCE_SAHKOTIN
     )
-    return SahkotinSource(hass, entry)
+    key = (Resolution(entry.options[CONF_RESOLUTION]), bool(entry.options[CONF_VAT]))
+    sources = hass.data.setdefault(DATA_PRICE_SOURCES, {})
+    if key not in sources:
+        sources[key] = SahkotinSource(hass, *key)
+    return sources[key]
 
 
 def _parse(value: object) -> datetime:
