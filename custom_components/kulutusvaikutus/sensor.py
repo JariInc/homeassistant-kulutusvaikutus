@@ -16,7 +16,10 @@ from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .calculation import month_key
 from .const import (
+    CONF_BASE_PRICE,
+    CONF_EFFECTIVE_PRICE,
     CONF_PRICE_UNIT,
+    DEFAULT_EFFECTIVE_PRICE,
     DEFAULT_PRICE_UNIT,
     DOMAIN,
     PERIOD_CURRENT_MONTH,
@@ -49,6 +52,27 @@ _PRICE_UNITS = {
 def _price_unit(entry: KulutusvaikutusConfigEntry) -> _PriceUnit:
     """The unit the entry's prices are shown in."""
     return _PRICE_UNITS[entry.options.get(CONF_PRICE_UNIT, DEFAULT_PRICE_UNIT)]
+
+
+def _base_price_eur(entry: KulutusvaikutusConfigEntry) -> float | None:
+    """The contract's base price in €/kWh, or None when the effective price is off."""
+    if not entry.options.get(CONF_EFFECTIVE_PRICE, DEFAULT_EFFECTIVE_PRICE):
+        return None
+    cents = entry.options.get(CONF_BASE_PRICE)
+    return None if cents is None else cents / 100
+
+
+def _effective_price(
+    base_eur: float, coordinator: KulutusvaikutusCoordinator
+) -> KulutusvaikutusPeriodSensor:
+    """The month's effective price: the contract's base price plus the effect."""
+    return KulutusvaikutusPeriodSensor(
+        coordinator,
+        PERIOD_CURRENT_MONTH,
+        "effective_price_current_month",
+        lambda result: None if result.effect is None else base_eur + result.effect,
+        base_price=base_eur,
+    )
 
 
 _SENSOR_KINDS = ("consumption_effect", "weighted_average_price")
@@ -100,26 +124,27 @@ async def async_setup_entry(
     """Add the period sensors."""
     coordinator = entry.runtime_data.coordinator
     _async_sync_disabled(hass, entry, coordinator.period_ids)
-    async_add_entities(
-        [
-            KulutusvaikutusPeriodSensor(
-                coordinator,
-                period,
-                f"consumption_effect_{period}",
-                lambda result: result.effect,
-            )
-            for period in coordinator.period_ids
-        ]
-        + [
-            KulutusvaikutusPeriodSensor(
-                coordinator,
-                period,
-                f"weighted_average_price_{period}",
-                lambda result: result.weighted_average,
-            )
-            for period in coordinator.period_ids
-        ]
-    )
+    entities = [
+        KulutusvaikutusPeriodSensor(
+            coordinator,
+            period,
+            f"consumption_effect_{period}",
+            lambda result: result.effect,
+        )
+        for period in coordinator.period_ids
+    ] + [
+        KulutusvaikutusPeriodSensor(
+            coordinator,
+            period,
+            f"weighted_average_price_{period}",
+            lambda result: result.weighted_average,
+        )
+        for period in coordinator.period_ids
+    ]
+    base_eur = _base_price_eur(entry)
+    if base_eur is not None:
+        entities.append(_effective_price(base_eur, coordinator))
+    async_add_entities(entities)
 
 
 def _async_sync_disabled(
@@ -160,11 +185,14 @@ class KulutusvaikutusPeriodSensor(
         period: str,
         key: str,
         value: Callable[[PeriodResult], float | None],
+        *,
+        base_price: float | None = None,
     ) -> None:
         """Describe one value of one period."""
         super().__init__(coordinator)
         self._period = period
         self._value = value
+        self._base_price = base_price
         self._prices = _price_unit(coordinator.entry)
         self._attr_native_unit_of_measurement = self._prices.unit
         self._attr_suggested_display_precision = self._prices.precision
@@ -193,6 +221,8 @@ class KulutusvaikutusPeriodSensor(
             "intervals": result.intervals,
             **_common_attributes(self.coordinator.data, self._prices),
         }
+        if self._base_price is not None:
+            attributes["base_price"] = self._base_price * self._prices.factor
         if self._period == PERIOD_CURRENT_MONTH:
             attributes.update(
                 previous_month_attributes(

@@ -9,7 +9,13 @@ from homeassistant.helpers.entity_component import DATA_INSTANCES
 from homeassistant.util import dt as dt_util
 import pytest
 
-from custom_components.kulutusvaikutus.const import CONF_ADDITIONAL_PERIODS
+from custom_components.kulutusvaikutus.const import (
+    CONF_ADDITIONAL_PERIODS,
+    CONF_BASE_PRICE,
+    CONF_EFFECTIVE_PRICE,
+    CONF_PRICE_UNIT,
+    DOMAIN,
+)
 from custom_components.kulutusvaikutus.coordinator import KulutusvaikutusCoordinator
 from custom_components.kulutusvaikutus.prices import SAHKOTIN_URL
 from tests.conftest import MOCK_OPTIONS
@@ -45,7 +51,7 @@ async def setup_entry(
         entity.unique_id.removeprefix(f"{mock_entry.entry_id}-"): entity.entity_id
         for entity in er.async_entries_for_config_entry(registry, mock_entry.entry_id)
     }
-    assert len(ids) == 9
+    assert len(ids) == 9 + bool(mock_entry.options.get(CONF_EFFECTIVE_PRICE))
     return mock_entry.runtime_data.coordinator, ids
 
 
@@ -311,4 +317,90 @@ async def test_prices_can_be_shown_in_cents(
     assert cheap.attributes["current_price"] == pytest.approx(data.current_price * 100)
     assert cheap.attributes["weighted_average"] == pytest.approx(
         month.weighted_average * 100
+    )
+
+
+async def test_effective_price_adds_the_base_price_to_the_effect(
+    hass, mock_entry, aioclient_mock, monkeypatch
+) -> None:
+    """Opt-in: the month's effective price is the contract's base price plus the effect."""
+    await setup_entry(hass, mock_entry, aioclient_mock)
+    hass.config_entries.async_update_entry(
+        mock_entry,
+        options={
+            **MOCK_OPTIONS,
+            CONF_EFFECTIVE_PRICE: True,
+            CONF_BASE_PRICE: 7.99,
+        },
+    )
+    await hass.async_block_till_done()  # the options flow reloads the entry
+    coordinator = mock_entry.runtime_data.coordinator
+    entity_id = er.async_get(hass).async_get_entity_id(
+        "sensor", DOMAIN, f"{mock_entry.entry_id}-effective_price_current_month"
+    )
+    assert entity_id is not None
+    assert hass.states.get(entity_id).state == "unknown"  # no finalized interval yet
+
+    await poll(coordinator, monkeypatch, T0 + HOUR / 60, 0)
+    await poll(coordinator, monkeypatch, T0 + HOUR + HOUR / 60, 1)
+    await hass.async_block_till_done()
+
+    month = coordinator.data.periods["current_month"]
+    assert month.effect is not None
+    state = hass.states.get(entity_id)
+    assert float(state.state) == pytest.approx(0.0799 + month.effect)
+    assert state.attributes["base_price"] == pytest.approx(0.0799)  # display unit
+    assert state.attributes[ATTR_UNIT_OF_MEASUREMENT] == "€/kWh"
+
+
+async def test_effective_price_follows_the_price_unit(
+    hass, mock_entry, aioclient_mock, monkeypatch
+) -> None:
+    """The sensor is shown in the entry's price unit; the base price keeps its cents."""
+    await setup_entry(hass, mock_entry, aioclient_mock)
+    hass.config_entries.async_update_entry(
+        mock_entry,
+        options={
+            **MOCK_OPTIONS,
+            CONF_PRICE_UNIT: "cent",
+            CONF_EFFECTIVE_PRICE: True,
+            CONF_BASE_PRICE: 7.99,
+        },
+    )
+    await hass.async_block_till_done()
+    coordinator = mock_entry.runtime_data.coordinator
+
+    await poll(coordinator, monkeypatch, T0 + HOUR / 60, 0)
+    await poll(coordinator, monkeypatch, T0 + HOUR + HOUR / 60, 1)
+    await hass.async_block_till_done()
+
+    month = coordinator.data.periods["current_month"]
+    assert month.effect is not None
+    ids = {
+        entity.unique_id.removeprefix(f"{mock_entry.entry_id}-"): entity.entity_id
+        for entity in er.async_entries_for_config_entry(
+            er.async_get(hass), mock_entry.entry_id
+        )
+    }
+    state = hass.states.get(ids["effective_price_current_month"])
+    assert float(state.state) == pytest.approx((0.0799 + month.effect) * 100)
+    assert state.attributes["base_price"] == pytest.approx(7.99)
+    assert state.attributes[ATTR_UNIT_OF_MEASUREMENT] == "c/kWh"
+
+
+async def test_effective_price_without_a_base_price_is_not_created(
+    hass, mock_entry, aioclient_mock
+) -> None:
+    """The toggle alone is not enough: without a base price there is nothing to add."""
+    await setup_entry(hass, mock_entry, aioclient_mock)
+    hass.config_entries.async_update_entry(
+        mock_entry, options={**MOCK_OPTIONS, CONF_EFFECTIVE_PRICE: True}
+    )
+    await hass.async_block_till_done()
+
+    assert (
+        er.async_get(hass).async_get_entity_id(
+            "sensor", DOMAIN, f"{mock_entry.entry_id}-effective_price_current_month"
+        )
+        is None
     )

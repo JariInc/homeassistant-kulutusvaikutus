@@ -13,7 +13,9 @@
           "additional_periods": "Additional periods",
           "tracking_period": "Tracking period for cheap electricity",
           "update_trigger": "Update trigger",
-          "price_unit": "Price unit"
+          "price_unit": "Price unit",
+          "effective_price": "Show the effective price sensor",
+          "base_price": "Contract base price (perushinta), c/kWh"
         }
       }
     },
@@ -22,7 +24,8 @@
       "entity_not_numeric": "The entity state is not a number",
       "spot_entity_required": "Choose a spot price sensor for the sensor source",
       "tracking_not_additional": "The tracking period must be the current month or one of the additional periods",
-      "consumption_not_energy": "Choose an energy sensor (kWh or Wh)"
+      "consumption_not_energy": "Choose an energy sensor (kWh or Wh)",
+      "base_price_required": "Enter the contract's base price to show the effective price"
     }
   },
   "selector": {
@@ -109,6 +112,9 @@
       },
       "weighted_average_price_60d": {
         "name": "Weighted average price (last 60 days)"
+      },
+      "effective_price_current_month": {
+        "name": "Effective price (current month)"
       }
     },
     "binary_sensor": {
@@ -121,19 +127,22 @@
     "step": {
       "init": {
         "title": "Kulutusvaikutus options",
-        "description": "Resolution, VAT basis, periods and update trigger.",
+        "description": "Resolution, VAT basis, periods, update trigger and the effective price.",
         "data": {
           "resolution": "Price resolution",
           "vat": "Prices include VAT",
           "additional_periods": "Additional periods",
           "tracking_period": "Tracking period for cheap electricity",
           "update_trigger": "Update trigger",
-          "price_unit": "Price unit"
+          "price_unit": "Price unit",
+          "effective_price": "Show the effective price sensor",
+          "base_price": "Contract base price (perushinta), c/kWh"
         }
       }
     },
     "error": {
-      "tracking_not_additional": "The tracking period must be the current month or one of the additional periods"
+      "tracking_not_additional": "The tracking period must be the current month or one of the additional periods",
+      "base_price_required": "Enter the contract's base price to show the effective price"
     }
   }
 }
