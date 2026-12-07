@@ -42,7 +42,6 @@ def test_empty_period_is_unknown() -> None:
     assert agg.simple_average() is None
     assert agg.weighted_average() is None
     assert agg.effect() is None
-    assert agg.cheap_ratio(0.05) is None
     assert agg.cheap_bool(0.05) is None
 
 
@@ -76,27 +75,12 @@ def test_negative_prices_are_just_numbers() -> None:
     )
     assert agg.weighted_average() == pytest.approx(0.38 / 3)
     assert agg.effect() == pytest.approx(0)
-    # below zero counts as fully cheap even against a positive average
-    assert agg.cheap_ratio(-0.02) == 1.0
+    # below zero counts as cheap even against a positive average
     assert agg.cheap_bool(-0.02) is True
 
 
 # A period whose weighted average is exactly 0.10 EUR/kWh.
 CHEAP_PERIOD = aggregate([PriceRow(datetime(2026, 9, 1, tzinfo=HELSINKI), 0.10, 1.0)])
-
-
-@pytest.mark.parametrize(
-    ("price", "expected"),
-    [
-        (0.15, 0.0),  # above the average: not cheap
-        (0.10, 0.0),  # exactly the average is not cheap
-        (0.05, 0.5),
-        (0.00, 1.0),
-        (-0.05, 1.0),  # clamped: nothing is more than free
-    ],
-)
-def test_cheap_ratio_ramp(price: float, expected: float) -> None:
-    assert CHEAP_PERIOD.cheap_ratio(price) == pytest.approx(expected)
 
 
 @pytest.mark.parametrize(("price", "expected"), [(0.10, False), (0.05, True)])
@@ -106,30 +90,13 @@ def test_cheap_bool(price: float, expected: bool) -> None:
 
 def test_negative_weighted_average() -> None:
     agg = aggregate([PriceRow(datetime(2026, 9, 1, tzinfo=HELSINKI), -0.01, 1.0)])
-    # the ramp is measured against the average's own size, so it works for a negative average too
-    assert agg.cheap_ratio(-0.02) == 1.0
-    assert agg.cheap_ratio(-0.015) == pytest.approx(0.5)
-    assert agg.cheap_ratio(-0.01) == 0.0
-    assert agg.cheap_ratio(-0.005) == 0.0
-    assert agg.cheap_ratio(0.01) == 0.0
     assert agg.cheap_bool(-0.02) is True
     assert agg.cheap_bool(-0.01) is False
     assert agg.cheap_bool(-0.005) is False
 
 
-@pytest.mark.parametrize("weighted", [0.2, 0.05, -0.01])
-def test_cheap_ratio_and_boolean_never_disagree(weighted: float) -> None:
-    """The ratio is above zero exactly when the boolean says the price is below the average."""
-    agg = aggregate([PriceRow(datetime(2026, 9, 1, tzinfo=HELSINKI), weighted, 1.0)])
-    for price in (-0.03, -0.01, -0.005, 0.0, 0.005, 0.02, 0.1):
-        assert ((agg.cheap_ratio(price) or 0) > 0) == agg.cheap_bool(price)
-
-
 def test_zero_weighted_average() -> None:
     agg = aggregate([PriceRow(datetime(2026, 9, 1, tzinfo=HELSINKI), 0.0, 1.0)])
-    assert agg.cheap_ratio(-0.01) == 1.0
-    assert agg.cheap_ratio(0.0) == 0.0
-    assert agg.cheap_ratio(0.01) == 0.0
     assert agg.cheap_bool(-0.01) is True
     assert agg.cheap_bool(0.0) is False
 

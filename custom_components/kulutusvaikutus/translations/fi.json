@@ -109,9 +109,6 @@
       },
       "weighted_average_price_60d": {
         "name": "Painotettu keskihinta (viimeiset 60 päivää)"
-      },
-      "cheap_electricity_ratio": {
-        "name": "Sähkön halpuus (0–1)"
       }
     },
     "binary_sensor": {

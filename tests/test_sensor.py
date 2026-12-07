@@ -45,7 +45,7 @@ async def setup_entry(
         entity.unique_id.removeprefix(f"{mock_entry.entry_id}-"): entity.entity_id
         for entity in er.async_entries_for_config_entry(registry, mock_entry.entry_id)
     }
-    assert len(ids) == 10
+    assert len(ids) == 9
     return mock_entry.runtime_data.coordinator, ids
 
 
@@ -124,9 +124,7 @@ async def test_cheap_sensors_describe_the_tracking_period(
     await hass.async_block_till_done()
 
     cheap = hass.states.get(ids["cheap_electricity"])
-    ratio = hass.states.get(ids["cheap_electricity_ratio"])
     assert cheap.state == "off"
-    assert float(ratio.state) == 0.0
     common = {
         "current_price": 0.50,  # the interval being sampled right now
         "weighted_average": 0.10,
@@ -136,7 +134,6 @@ async def test_cheap_sensors_describe_the_tracking_period(
     }
     assert {key: cheap.attributes[key] for key in common} == common
     assert cheap.attributes["tracking_period"] == "current_month"
-    assert {key: ratio.attributes[key] for key in common} == common
 
 
 async def test_entities_unavailable_when_the_source_fails(
@@ -216,7 +213,7 @@ async def test_previous_month_attributes_are_null_before_a_rollover(
 async def test_display_precision_fits_the_number(
     hass, mock_entry, aioclient_mock, monkeypatch
 ) -> None:
-    """€/kWh sensors show a hundredth of a cent, the 0 to 1 ratio three decimals; the states keep full precision."""
+    """€/kWh sensors show a hundredth of a cent; the states keep full precision."""
     coordinator, ids = await setup_entry(hass, mock_entry, aioclient_mock)
     await poll(coordinator, monkeypatch, T0 + HOUR / 60, 0)
     await poll(coordinator, monkeypatch, T0 + HOUR + HOUR / 60, 1)
@@ -225,13 +222,11 @@ async def test_display_precision_fits_the_number(
 
     effect = component.get_entity(ids["consumption_effect_current_month"])
     weighted = component.get_entity(ids["weighted_average_price_current_month"])
-    ratio = component.get_entity(ids["cheap_electricity_ratio"])
-    assert effect is not None and weighted is not None and ratio is not None
+    assert effect is not None and weighted is not None
     assert effect.suggested_display_precision == 4
     assert weighted.suggested_display_precision == 4
-    assert ratio.suggested_display_precision == 3
-    assert hass.states.get(ids["cheap_electricity_ratio"]).state == str(
-        coordinator.data.cheap_ratio
+    assert hass.states.get(ids["consumption_effect_current_month"]).state == str(
+        coordinator.data.periods["current_month"].effect
     )  # displayed rounded, stored as computed
 
 
@@ -309,16 +304,11 @@ async def test_prices_can_be_shown_in_cents(
     cheap = hass.states.get(ids["cheap_electricity"])
     effect = hass.states.get(ids["consumption_effect_current_month"])
     weighted = hass.states.get(ids["weighted_average_price_current_month"])
-    ratio = hass.states.get(ids["cheap_electricity_ratio"])
     assert float(effect.state) == pytest.approx(month.effect * 100)
     assert effect.attributes["unit_of_measurement"] == "c/kWh"
     assert float(weighted.state) == pytest.approx(month.weighted_average * 100)
     assert weighted.attributes["price_unit"] == "c/kWh"
     assert cheap.attributes["current_price"] == pytest.approx(data.current_price * 100)
     assert cheap.attributes["weighted_average"] == pytest.approx(
-        month.weighted_average * 100
-    )
-    assert ratio.attributes["current_price"] == pytest.approx(data.current_price * 100)
-    assert ratio.attributes["weighted_average"] == pytest.approx(
         month.weighted_average * 100
     )

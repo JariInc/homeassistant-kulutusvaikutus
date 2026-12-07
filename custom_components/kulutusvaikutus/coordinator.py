@@ -78,7 +78,6 @@ class KulutusvaikutusData:
     previous_month: PeriodResult | None
     current_price: float | None
     tracking_period: str
-    cheap_ratio: float | None
     cheap: bool | None
     resolution: Resolution
     vat: bool
@@ -481,9 +480,6 @@ class KulutusvaikutusCoordinator(DataUpdateCoordinator[KulutusvaikutusData]):
             ),
             current_price=price_now,
             tracking_period=options[CONF_TRACKING_PERIOD],
-            cheap_ratio=tracking.cheap_ratio(price_now)
-            if price_now is not None
-            else None,
             cheap=tracking.cheap_bool(price_now) if price_now is not None else None,
             resolution=self._resolution,
             vat=options[CONF_VAT],

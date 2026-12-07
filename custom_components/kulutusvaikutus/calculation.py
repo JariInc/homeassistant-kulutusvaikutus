@@ -110,15 +110,6 @@ class PeriodAggregator:
             return None
         return weighted - simple
 
-    def cheap_ratio(self, price: float) -> float | None:
-        """How far below this period's weighted average a price is: 0 = not below, 1 = below by the average itself."""
-        weighted = self.weighted_average()
-        if weighted is None:
-            return None
-        if weighted == 0:
-            return 1.0 if price < 0 else 0.0
-        return max(0.0, min(1.0, (weighted - price) / abs(weighted)))
-
     def cheap_bool(self, price: float) -> bool | None:
         """True when consuming now would lower this period's weighted average."""
         weighted = self.weighted_average()

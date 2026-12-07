@@ -109,9 +109,6 @@
       },
       "weighted_average_price_60d": {
         "name": "Weighted average price (last 60 days)"
-      },
-      "cheap_electricity_ratio": {
-        "name": "Cheap electricity ratio"
       }
     },
     "binary_sensor": {
