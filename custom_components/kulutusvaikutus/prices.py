@@ -4,9 +4,11 @@ sahkotin.fi: a Store-backed cache filled by range fetches that back off exponent
 serving cached prices while failing. Or the user's own price sensor, sampled every poll.
 """
 
+import asyncio
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 import logging
+import random
 from typing import Any, Protocol, TypedDict
 
 from aiohttp import ClientError
@@ -100,8 +102,9 @@ class SahkotinSource:
         *,
         session: Any | None = None,
         now: Callable[[], datetime] = dt_util.utcnow,
+        rng: Callable[[float, float], float] = random.uniform,
     ) -> None:
-        """Use the HA aiohttp session and the real clock unless told otherwise."""
+        """Use the HA aiohttp session, the real clock and real randomness unless told otherwise."""
         self._hass = hass
         self._resolution = resolution
         self._vat = vat
@@ -119,6 +122,9 @@ class SahkotinSource:
         self._loaded = False
         self._failures = 0
         self._retry_at: datetime | None = None
+        self._rng = rng
+        # Concurrent entries share this source: one fetch at a time, one cache write.
+        self._lock = asyncio.Lock()
 
     @property
     def interval(self) -> timedelta:
@@ -136,23 +142,26 @@ class SahkotinSource:
         """Fetch whatever is missing up to the end of tomorrow."""
         start = interval_start(now, self._resolution)
         end = now + FETCH_AHEAD
-        first_missing = next(
-            (
-                moment
-                for moment in _intervals(start, end, self.interval)
-                if moment not in self._prices
-            ),
-            None,
-        )
-        if first_missing is not None:
-            await self._async_fetch(first_missing, end)
+        async with self._lock:
+            await self._async_load()
+            first_missing = next(
+                (
+                    moment
+                    for moment in _intervals(start, end, self.interval)
+                    if moment not in self._prices
+                ),
+                None,
+            )
+            if first_missing is not None:
+                await self._async_fetch(first_missing, end)
 
     async def async_price(self, interval: datetime) -> float | None:
         """A cached price, fetched first if the cache lacks it."""
-        await self._async_load()
-        if interval not in self._prices:
-            await self._async_fetch(interval, self._now() + FETCH_AHEAD)
-        return self._prices.get(interval)
+        async with self._lock:
+            await self._async_load()
+            if interval not in self._prices:
+                await self._async_fetch(interval, self._now() + FETCH_AHEAD)
+            return self._prices.get(interval)
 
     async def _async_request(
         self, start: datetime, end: datetime
@@ -175,11 +184,11 @@ class SahkotinSource:
     async def _async_load(self) -> None:
         if self._loaded:
             return
-        self._loaded = True
         cache = await self._store.async_load()
         self._prices = {
             _parse(ts): float(price) for ts, price in (cache or {}).get("prices", [])
         }
+        self._loaded = True
 
     async def _async_fetch(self, start: datetime, end: datetime) -> None:
         now = self._now()
@@ -190,7 +199,10 @@ class SahkotinSource:
             rows = await self._async_request(start, end)
         except (ClientError, TimeoutError, KeyError, TypeError, ValueError) as err:
             self._failures += 1
-            delay = min(_BACKOFF_START * 2 ** (self._failures - 1), _BACKOFF_CAP)
+            # 0.8-1.0 jitter: installs that failed together do not retry in lockstep.
+            delay = min(
+                _BACKOFF_START * 2 ** (self._failures - 1), _BACKOFF_CAP
+            ) * self._rng(0.8, 1.0)
             self._retry_at = now + delay
             _LOGGER.warning("sahkotin.fi fetch failed (%s); retrying in %s", err, delay)
             return

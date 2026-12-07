@@ -1,5 +1,6 @@
 """The sahkotin.fi client (mocked HTTP, fake clock) and the sensor price source."""
 
+import asyncio
 from datetime import UTC, datetime, timedelta
 
 from homeassistant.util import dt as dt_util
@@ -48,6 +49,7 @@ def make_source(hass, mock_entry, clock: list[datetime], **options) -> SahkotinS
         Resolution(merged[CONF_RESOLUTION]),
         bool(merged[CONF_VAT]),
         now=lambda: clock[0],
+        rng=lambda low, high: 1.0,  # no jitter: the backoff assertions are exact
     )
 
 
@@ -338,8 +340,72 @@ async def test_the_shared_cache_is_persisted_per_configuration(
     assert await source.async_price(T0) == pytest.approx(0.1)
 
     restarted = SahkotinSource(
-        hass, Resolution.HOURLY, True, now=lambda: T0 + timedelta(minutes=5)
+        hass,
+        Resolution.HOURLY,
+        True,
+        now=lambda: T0 + timedelta(minutes=5),
+        rng=lambda low, high: 1.0,
     )
 
     assert await restarted.async_price(T0) == pytest.approx(0.1)
     assert len(requests(aioclient_mock)) == 1  # served from the saved cache
+
+
+async def test_concurrent_callers_share_one_fetch(hass, aioclient_mock) -> None:
+    """Entries set up together share the source: the second caller waits for the first fetch."""
+    aioclient_mock.get(SAHKOTIN_URL, json={"prices": [row(T0, 100)]})
+    source = SahkotinSource(
+        hass, Resolution.HOURLY, True, now=lambda: T0, rng=lambda low, high: 1.0
+    )
+
+    prices = await asyncio.gather(
+        source.async_price(T0), source.async_price(T0), source.async_price(T0)
+    )
+
+    assert [price for price in prices if price is not None] == pytest.approx(
+        [0.1, 0.1, 0.1]
+    )
+    assert len(requests(aioclient_mock)) == 1
+
+
+async def test_prefetch_reads_the_store_before_fetching(
+    hass, mock_entry, aioclient_mock
+) -> None:
+    """A restart serves the saved rows instead of fetching the whole range again."""
+    two_days = [row(T0 + timedelta(hours=i), 50) for i in range(48)]
+    aioclient_mock.get(SAHKOTIN_URL, json={"prices": two_days})
+    await make_source(hass, mock_entry, [T0]).async_prefetch(T0)
+    assert len(requests(aioclient_mock)) == 1
+
+    restarted = SahkotinSource(
+        hass, Resolution.HOURLY, True, now=lambda: T0, rng=lambda low, high: 1.0
+    )
+    await restarted.async_prefetch(T0)
+
+    assert len(requests(aioclient_mock)) == 1
+
+
+async def test_the_backoff_is_jittered_under_the_cap(hass, aioclient_mock) -> None:
+    """Retries are spread 0.8-1.0 of the ladder, so installs that failed together do not retry together."""
+    aioclient_mock.get(SAHKOTIN_URL, status=503)
+    clock = [T0]
+    source = SahkotinSource(
+        hass, Resolution.HOURLY, True, now=lambda: clock[0], rng=lambda low, high: low
+    )
+
+    waits = []
+    for _ in range(7):
+        await source.async_price(T0)
+        assert source._retry_at is not None
+        waits.append(source._retry_at - clock[0])
+        clock[0] = source._retry_at + timedelta(seconds=1)
+
+    assert waits == [
+        timedelta(seconds=24),
+        timedelta(seconds=48),
+        timedelta(seconds=96),
+        timedelta(seconds=192),
+        timedelta(seconds=384),
+        timedelta(minutes=12),
+        timedelta(minutes=12),
+    ]
