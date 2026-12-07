@@ -90,12 +90,13 @@ entities:
     filters:
       - fn: |
           ({ xs, ys, vars }) => {
+            const toEuro = 1; // hinnan yksikkö c/kWh -> 0.01
             const kwh = new Map((vars.kwh?.xs ?? []).map((x, i) => [+x, vars.kwh.ys[i]]));
             return {
               xs,
               ys: ys.map((price, i) => {
                 const k = kwh.get(+xs[i]);
-                return price == null || k == null ? null : price * k;
+                return price == null || k == null ? null : toEuro * price * k;
               }),
             };
           }
@@ -124,7 +125,10 @@ entities:
     filters:
       - fn: |
           ({ xs, ys, vars }) => {
-            const base = 0.0799; // perushinta €/kWh, esim. 7,99 c/kWh
+            // Yksikköjen on oltava samat kuin antureissa: €/kWh -> base 0.0799, toEuro 1;
+            // c/kWh -> base 7.99, toEuro 0.01.
+            const base = 0.0799; // perushinta, esim. 7,99 c/kWh
+            const toEuro = 1;
             const kwh = new Map((vars.kwh?.xs ?? []).map((x, i) => [+x, vars.kwh.ys[i]]));
             const low = new Map((vars.efeff_min?.xs ?? []).map((x, i) => [+x, vars.efeff_min.ys[i]]));
             return {
@@ -134,7 +138,7 @@ entities:
                 // Päivän efektin lopullinen arvo on se, jonka itseisarvo on suurempi.
                 const effect = min == null ? high : high == null ? min : Math.abs(high) >= Math.abs(min) ? high : min;
                 const k = kwh.get(+xs[i]);
-                return effect == null || k == null ? null : k * (base + effect);
+                return effect == null || k == null ? null : toEuro * k * (base + effect);
               }),
             };
           }
@@ -169,9 +173,10 @@ config:
 ### Huomiot
 
 - Korvaa `sensor.oma_energiamittari` integraatiolle annetulla kulutussensorilla ja `0.0799` sopimuksesi perushinnalla (€/kWh).
-- Kuvaaja olettaa hinnan yksiköksi `€/kWh`. Jos asetuksissa on `c/kWh`, jaa tulos sadalla (`price * kwh / 100`) tai vaihda yksikkö hetkeksi.
+- **Yksiköt ovat pakollinen tarkistus.** Integraation anturit näyttävät saman yksikön kuin asetusten *Hinnan yksikkö*: `€/kWh` tai `c/kWh`. Jos anturin tila on esim. `4,21` eikä `0,0421`, yksikkö on sentti – aseta silloin `base = 7.99` ja `toEuro = 0.01` molempiin `fn`-suodattimiin. Väärä yksikkö näkyy juuri negatiivisina tai satakertaisina kustannuksina, koska perushinta ja efektin arvo ovat tällöin eri yksiköissä.
 - Pitkän aikavälin tilastot säilyvät vuosia, joten 30 päivää riittää hyvin, vaikka `recorder` tyhjentäisi tilahistorian 10 päivän jälkeen. Integraation päiväantureiden tilastot alkavat käyttöönotosta.
-- Jos haluat mieluummin hintakäyrät kuin eurosummat, poista apusarja ja kertolasku – jäljelle jää kaksi `statistic: state` -pylvässarjaa yksikössä €/kWh.
+- Jos haluat mieluummin hintakäyrät kuin eurosummat, poista apusarja ja kertolasku – jäljelle jää kaksi ääriarvopylvässarjaa anturin omassa yksikössä.
+- Jos efektiivinen hinta on aidosti negatiivinen, kulutusvaikutus on suurempi kuin perushinta. Tarkista ensin yksiköt; jos ne ovat oikein, päivä oli niin halpa, että sopimuksen hinta painui nollan alle.
 
 ## Yleiset huomiot
 
