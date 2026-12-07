@@ -91,22 +91,11 @@ Kaksi seurausta:
 
 **Esimerkki** (900 kWh): $A = 3{,}99$ c/kWh, $E = -0{,}80$ c/kWh → $W = 3{,}19$ c/kWh; hybridi $b = 4{,}99$ c/kWh → 4,19 c/kWh; pörssi $m = 0{,}24$ c/kWh → 3,43 c/kWh; ero 0,76 c/kWh = **6,84 €** hybridin tappioksi, kun taas ajoitus tuotti 7,20 € hyödyn kummassakin sopimuksessa.
 
+Ero lasketaan yhdellä mallipohjalla suoraan integraation antureista: pörssin keskihinta on $W - E$, joten erillisiä apuantureita ei tarvita.
+
 ```yaml
 template:
   - sensor:
-      - name: "Kulutusvaikutus euroina (kuukausi)"
-        unique_id: kulutusvaikutus_euroina_kk
-        unit_of_measurement: "EUR"
-        state: >
-          {% set e = states('sensor.kulutusvaikutus_consumption_effect_current_month') | float(0) %}
-          {% set k = state_attr('sensor.kulutusvaikutus_weighted_average_price_current_month', 'period_kwh') | float(0) %}
-          {{ (e * k) | round(2) }}
-      - name: "Pörssin keskihinta (kuukausi)"
-        unique_id: porssin_keskihinta_kk
-        unit_of_measurement: "€/kWh"
-        state: >
-          {{ (states('sensor.kulutusvaikutus_weighted_average_price_current_month') | float(0)
-              - states('sensor.kulutusvaikutus_consumption_effect_current_month') | float(0)) | round(4) }}
       - name: "Ero pörssisähköön (kuukausi)"
         unique_id: ero_porssisahkoon_kk
         unit_of_measurement: "EUR"
