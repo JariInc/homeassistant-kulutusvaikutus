@@ -1,7 +1,6 @@
-"""Sensors for every billing period and the cheap-electricity ratio.
+"""Sensors for every billing period.
 
-Consumption effect and weighted average price per billing period, plus the
-cheap-electricity ratio for the tracking period.
+Consumption effect and weighted average price per billing period.
 """
 
 from collections.abc import Callable
@@ -98,7 +97,7 @@ async def async_setup_entry(
     entry: KulutusvaikutusConfigEntry,
     async_add_entities: AddEntitiesCallback,
 ) -> None:
-    """Add the period sensors and the cheap-electricity ratio."""
+    """Add the period sensors."""
     coordinator = entry.runtime_data.coordinator
     _async_sync_disabled(hass, entry, coordinator.period_ids)
     async_add_entities(
@@ -120,7 +119,6 @@ async def async_setup_entry(
             )
             for period in coordinator.period_ids
         ]
-        + [KulutusvaikutusCheapRatioSensor(coordinator)]
     )
 
 
@@ -202,49 +200,3 @@ class KulutusvaikutusPeriodSensor(
                 )
             )
         return attributes
-
-
-class KulutusvaikutusCheapRatioSensor(
-    CoordinatorEntity[KulutusvaikutusCoordinator], SensorEntity
-):
-    """How far the current price is below the tracking period's weighted average (0 to 1)."""
-
-    _attr_has_entity_name = True
-    _attr_translation_key = "cheap_electricity_ratio"
-    _attr_state_class = SensorStateClass.MEASUREMENT
-    _attr_suggested_display_precision = 3
-    _attr_icon = "mdi:scale-balance"
-
-    def __init__(self, coordinator: KulutusvaikutusCoordinator) -> None:
-        """Track the tracking period's cheap ratio."""
-        super().__init__(coordinator)
-        self._prices = _price_unit(coordinator.entry)
-        self._attr_unique_id = f"{coordinator.entry.entry_id}-cheap_electricity_ratio"
-        self._attr_device_info = _device_info(coordinator.entry)
-
-    @property
-    @override
-    def native_value(self) -> StateType:
-        """0 to 1, unknown until a price was sampled."""
-        return self.coordinator.data.cheap_ratio
-
-    @property
-    @override
-    def extra_state_attributes(self) -> dict[str, Any]:
-        """What the ratio is computed from."""
-        data = self.coordinator.data
-        weighted = self._tracking_weighted_average(data)
-        return {
-            "current_price": None
-            if data.current_price is None
-            else data.current_price * self._prices.factor,
-            "weighted_average": None
-            if weighted is None
-            else weighted * self._prices.factor,
-            **_common_attributes(data, self._prices),
-        }
-
-    @staticmethod
-    def _tracking_weighted_average(data: KulutusvaikutusData) -> float | None:
-        result = data.periods.get(data.tracking_period)
-        return None if result is None else result.weighted_average
