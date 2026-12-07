@@ -60,25 +60,30 @@ Kaikki kolme sarjaa ilmoittavat saman `unit_of_measurement`-arvon, jotta kortti 
 
 Pylväät näyttävät jokaisen vuorokauden kustannukset euroina: mitä kulutus maksoi pörssisähköllä ja mitä se maksoi omalla kulutusvaikutteisella sopimuksella (perushinta + kulutusvaikutus). Kustannus on `päivän kWh × päivän hinta`, joten kuvaaja tarvitsee oman energiamittarin lisäksi integraation päiväanturit.
 
+Korvaa `sensor.oma_energiamittari` omalla mittarillasi ja tarkista anturien nimet omasta Home Assistantista (*Asetukset → Laitteet ja palvelut → Kulutusvaikutus*): suomenkielisessä Home Assistantissa entiteettitunnukset ovat suomeksi, esim. `sensor.kulutusvaikutus_painotettu_keskihinta_kuluva_paiva`. `grid_options` sovittaa kortin koon osiokannassa.
+
 ```yaml
 type: custom:plotly-graph
+grid_options:
+  columns: 48
+  rows: auto
 hours_to_show: 30d
 refresh_interval: 300
 entities:
-  # Apusarja: päivän kulutus. Piilotettu, jotta kWh ei venytä €-akselia.
+  # Apusarja: päivän kulutus energiamittarin kertymästä.
   - entity: sensor.oma_energiamittari
     name: Kulutus
     type: bar
     statistic: sum
     period: day
-    unit_of_measurement: "€"   # sama yksikkö => sama akseli
+    unit_of_measurement: "€"
     visible: false
     showlegend: false
     hoverinfo: skip
     filters:
-      - delta        # kertymästä päivän kWh
+      - delta
       - store_var: kwh
-  # Pörssisähkön hinta: päivän ylin arvo (= päivän lopullinen keskihinta) × päivän kWh.
+  # Pörssisähkö: päivän ylin painotettu keskihinta (= päivän lopullinen) × päivän kWh.
   - entity: sensor.kulutusvaikutus_weighted_average_price_current_day
     name: Pörssisähkö
     type: bar
@@ -90,7 +95,7 @@ entities:
     filters:
       - fn: |
           ({ xs, ys, vars }) => {
-            const toEuro = 1; // hinnan yksikkö c/kWh -> 0.01
+            const toEuro = 0.01; // c/kWh -> 0.01, €/kWh -> 1
             const kwh = new Map((vars.kwh?.xs ?? []).map((x, i) => [+x, vars.kwh.ys[i]]));
             return {
               xs,
@@ -100,8 +105,7 @@ entities:
               }),
             };
           }
-  # Apusarja: päivän efektin alin arvo. Kulutusvaikutus voi olla myös negatiivinen,
-  # jolloin päivän lopullinen arvo on minimi eikä maksimi.
+  # Apusarja: päivän efektin alin arvo. Negatiivisena päivänä lopullinen arvo on minimi.
   - entity: sensor.kulutusvaikutus_consumption_effect_current_day
     name: Efekti (min)
     type: bar
@@ -125,10 +129,9 @@ entities:
     filters:
       - fn: |
           ({ xs, ys, vars }) => {
-            // Yksikköjen on oltava samat kuin antureissa: €/kWh -> base 0.0799, toEuro 1;
-            // c/kWh -> base 7.99, toEuro 0.01.
-            const base = 0.0799; // perushinta, esim. 7,99 c/kWh
-            const toEuro = 1;
+            // Perushinta samassa yksikössä kuin anturit: c/kWh -> 5.24, €/kWh -> 0.0524.
+            const base = 5.24;
+            const toEuro = 0.01; // c/kWh -> 0.01, €/kWh -> 1
             const kwh = new Map((vars.kwh?.xs ?? []).map((x, i) => [+x, vars.kwh.ys[i]]));
             const low = new Map((vars.efeff_min?.xs ?? []).map((x, i) => [+x, vars.efeff_min.ys[i]]));
             return {
