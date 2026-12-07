@@ -88,15 +88,17 @@ entities:
     marker:
       color: "#4c8eda"
     filters:
-      - align_timestamps: kwh
       - fn: |
-          ({ xs, ys, vars }) => ({
-            xs,
-            ys: ys.map((price, i) => {
-              const kwh = vars.aligned.kwh.ys[i];
-              return price == null || kwh == null ? null : price * kwh;
-            }),
-          })
+          ({ xs, ys, vars }) => {
+            const kwh = new Map((vars.kwh?.xs ?? []).map((x, i) => [+x, vars.kwh.ys[i]]));
+            return {
+              xs,
+              ys: ys.map((price, i) => {
+                const k = kwh.get(+xs[i]);
+                return price == null || k == null ? null : price * k;
+              }),
+            };
+          }
   # Oma sopimus: (perushinta + kulutusvaikutus) × päivän kWh.
   - entity: sensor.kulutusvaikutus_consumption_effect_current_day
     name: Efektiivinen hinta
@@ -107,15 +109,15 @@ entities:
     marker:
       color: "#e8a33d"
     filters:
-      - align_timestamps: kwh
       - fn: |
           ({ xs, ys, vars }) => {
             const base = 0.0799; // perushinta €/kWh, esim. 7,99 c/kWh
+            const kwh = new Map((vars.kwh?.xs ?? []).map((x, i) => [+x, vars.kwh.ys[i]]));
             return {
               xs,
               ys: ys.map((effect, i) => {
-                const kwh = vars.aligned.kwh.ys[i];
-                return effect == null || kwh == null ? null : kwh * (base + effect);
+                const k = kwh.get(+xs[i]);
+                return effect == null || k == null ? null : k * (base + effect);
               }),
             };
           }
@@ -137,7 +139,15 @@ config:
 - **Kulutus:** energiamittarin päivittäinen kertymä (`statistic: sum, period: day`) ja `delta`-suodatin antavat päivän kWh:n pitkän aikavälin tilastoista; kortti ei tue `change`-statistiikkaa suoraan.
 - **Hinnat:** `statistic: state, period: day` poimii päivän *viimeisen* arvon integraation päiväanturista, eli päivän lopullisen painotetun keskihinnan ja kulutusvaikutuksen. Päiväanturit nollautuvat keskiyöllä, joten jokainen pylväs on itsenäinen eikä kuukauden vaihde näy piikkinä.
 - **Akseli:** kaikilla kolmella sarjalla on `unit_of_measurement: "€"`, joten ne osuvat samalle akselille ilman `yaxis`-avainta (kortti jakaa akselit yksikön mukaan). Apusarja on `visible: false`, joten se ei vaikuta akselin skaalaan.
-- **Yhdistäminen:** ensimmäinen sarja tallentaa päivän kWh:n `store_var`-suodattimella (`visible: false` piilottaa itse pylvään, mutta suodattimet ajetaan silti), ja hintasarjat liittävät sen `align_timestamps`-suodattimella omiin päiväryhmiinsä (samat aikaleimat, koska kaikki ovat `period: day` -tilastoja) ja kertovat `fn`-suodattimessa.
+- **Yhdistäminen:** ensimmäinen sarja tallentaa päivän kWh:n `store_var`-suodattimella (`visible: false` piilottaa itse pylvään, mutta suodattimet ajetaan silti). Hintasarjat hakevat `fn`-suodattimessa saman aikaleiman kWh:n `vars.kwh`-sarjasta ja kertovat sillä; jos aikaleima puuttuu, pylväs jää tyhjäksi.
+
+### Jos pylväät eivät näy
+
+1. Avaa selaimen konsoli (**F12**): kortti kertoo siellä suodatinvirheet ja epäonnistuneet tilastohaut.
+2. Kokeile ensin pelkkää hintasarjaa ilman `filters`-osaa. Jos pylväät ilmestyvät, vika on `vars.kwh`-sarjassa (energiamittarin `statistic: sum` tai `delta`).
+3. Tarkista, että pitkän aikavälin tilastoja on: *Asetukset → Kehittäjätyökalut → Tilastot* → hae *kulutusvaikutus*. Päivätason rivit ilmestyvät vasta, kun integraatio on ollut käynnissä yli tunnin ajan.
+4. Lisää `fn`-suodattimen alkuun `console.log(xs.length, ys.slice(0, 3))` nähdäksesi, tuleeko sarjaan yhtään arvoa – `null` tarkoittaa, ettei kyseiselle päivälle löytynyt arvoa.
+5. `statistic: state` vaatii, että Home Assistant tallentaa tilastoihin päivän viimeisen tilan. Jos arvot ovat tyhjiä, kokeile `statistic: max` (painotettu keskihinta) tai jätä `statistic` pois ja käytä tilahistoriaa lyhyemmällä `hours_to_show`-arvolla.
 
 ### Huomiot
 
