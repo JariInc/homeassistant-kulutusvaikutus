@@ -40,4 +40,7 @@ def test_options_flow_steps_live_under_options() -> None:
     assert "init" not in STRINGS["config"]["step"]
     init = STRINGS["options"]["step"]["init"]
     assert init["title"] and init["data"]
-    assert set(STRINGS["options"]["error"]) == {"tracking_not_additional"}
+    assert set(STRINGS["options"]["error"]) == {
+        "tracking_not_additional",
+        "base_price_required",
+    }

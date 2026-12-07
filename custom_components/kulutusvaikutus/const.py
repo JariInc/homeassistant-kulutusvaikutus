@@ -69,3 +69,9 @@ CONF_RESOLUTION = "resolution"
 CONF_VAT = "vat"
 CONF_ADDITIONAL_PERIODS = "additional_periods"
 CONF_TRACKING_PERIOD = "tracking_period"
+
+# Effective price = the contract's base price + kulutusvaikutus, opt-in. The base price is
+# entered in c/kWh, as the contract states it, and only divided by 100 for the €/kWh math.
+CONF_EFFECTIVE_PRICE = "effective_price"
+CONF_BASE_PRICE = "base_price"
+DEFAULT_EFFECTIVE_PRICE = False

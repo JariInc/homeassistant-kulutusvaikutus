@@ -79,6 +79,7 @@ For **each configured period** (the current month and the current day always; pl
 |--------|------|---------|
 | `consumption_effect` | sensor €/kWh or c/kWh | `weighted_average − average` for the period, signed as on the bill |
 | `weighted_average_price` | sensor €/kWh or c/kWh | consumption-weighted average price for the period |
+| `effective_price_current_month` | sensor €/kWh or c/kWh | opt-in (§11.20): the contract's base price + the current month's consumption effect — the price the bill charges per kWh |
 
 The unit follows the `price_unit` option (§7): the math and the `Store` always stay in €/kWh, only the entities scale (×100 for cents, 2 decimals instead of 4) and carry `price_unit` in their attributes.
 
@@ -145,8 +146,10 @@ Source and entities live in `entry.data`; everything below lives in `entry.optio
 | `additional_periods` | multi-select of period ids (`7d`, `14d`, `30d`, `60d`) | `["30d"]` |
 | `tracking_period` | one of `current_month` or the selected additional periods | `current_month` |
 | `update_trigger` | enum: `realtime` / `1wh` / `10wh` / `100wh` / `1kwh` / `price_period` (lower case, they double as translation keys) | `10wh` |
+| `effective_price` | boolean: show the effective-price sensor (§11.20) | `false` |
+| `base_price` | the contract's base price (perushinta) in c/kWh, 0–100 with 0.01 steps; required when `effective_price` is on | — |
 
-Validation happens in the flow (the entity exists and is numeric, the consumption sensor is an energy sensor, the tracking period is the current month or one of the additional periods). The options flow edits everything except the source and entities; saving it reloads the entry.
+Validation happens in the flow (the entity exists and is numeric, the consumption sensor is an energy sensor, the tracking period is the current month or one of the additional periods, and a base price is given when the effective price is enabled). The options flow edits everything except the source and entities; saving it reloads the entry.
 
 ## 8. Refresh triggers & scheduling
 
@@ -195,3 +198,4 @@ Validation happens in the flow (the entity exists and is numeric, the consumptio
 17. **Price unit is a display option** (maintainer request, 2026-12-04): `price_unit` ∈ `eur` / `cent`, default `eur`; the sensors, the cheap-electricity attributes and the previous-month archive scale together, while the calculation and the persisted day sums stay in €/kWh. `c/kWh` is unknown to the recorder's unit conversion, so switching the unit suppresses long-term statistics until the old ones are deleted (Developer tools → Statistics); the integration's own `Store` is unaffected. The README documents the step.
 18. **The running interval enters the simple average by elapsed time** (maintainer request, 2026-12-04): its full price would otherwise land in `Σ prices / count` the moment the price changes, dropping the effect by `Δprice / count` and then letting it climb back — visible as a sawtooth on the day sensor. `PeriodAggregator.from_row(row, share)` weights the running row's price and count by `share = elapsed / interval`, which is 0 at the turn and 1 when the row closes, so the curve is continuous and matches the final row exactly.
 19. **The sahkotin.fi cache is shared by all entries** (maintainer request, 2026-12-04): one `SahkotinSource` per `(resolution, vat)` pair lives in `hass.data` (`DATA_PRICE_SOURCES`), stored as `.storage/kulutusvaikutus_prices_<resolution>_<vat|novat>`; several instances therefore cost one cache, one prefetch and one backoff stream. The user's price sensor stays per entry, since it reads an entity.
+20. **Effective price is an opt-in contract sensor** (issue #22, 2026-12-06): `effective_price = base price (perushinta) + kulutusvaikutus`, one sensor for the current month only (the billing period). The base price is entered in c/kWh exactly as the contract states it (7.99), stored unchanged in `options`, and divided by 100 only for the €/kWh math; no VAT flag or price source applies to it. The sensor is displayed in `price_unit` like the other price sensors, carries the `base_price` attribute in that unit, and exists only while `effective_price` is on. The base price is a contract term, not part of the kulutusvaikutus definition — `calculation.py` stays untouched, and no other sensor gains the base price. Statistics follow §11.17.

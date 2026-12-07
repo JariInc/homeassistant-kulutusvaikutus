@@ -10,6 +10,7 @@ from pytest_homeassistant_custom_component.common import MockConfigEntry
 from custom_components.kulutusvaikutus.const import (
     CONF_ADDITIONAL_PERIODS,
     CONF_CONSUMPTION_ENTITY_ID,
+    CONF_EFFECTIVE_PRICE,
     CONF_PRICE_UNIT,
     CONF_RESOLUTION,
     CONF_SPOT_SOURCE,
@@ -29,6 +30,7 @@ MOCK_OPTIONS = {
     CONF_ADDITIONAL_PERIODS: ["7d", "30d"],
     CONF_TRACKING_PERIOD: "current_month",
     CONF_UPDATE_TRIGGER: "10wh",
+    CONF_EFFECTIVE_PRICE: False,
 }
 
 
