@@ -1,0 +1,101 @@
+# Käyttötapauksia
+
+Kaksi laskuesimerkkiä: yksittäisen laitteen osuus kulutusvaikutuksesta ja kulutusvaikutteisen sopimuksen vertailu pörssisähkösopimukseen. Takaisin: [README](../README.md).
+
+Merkinnät: `K` = jakson kulutus (kWh), `W` = kulutuspainotettu keskihinta, `A` = pörssisähkön yksinkertainen keskihinta ja `E = W − A` = kulutusvaikutus. Integraatio ei julkaise `A`:ta omana anturina, mutta `A = W − E` (molemmat samasta jaksosta ja samassa yksikössä).
+
+## Yksittäisen laitteen osuus kulutusvaikutuksesta
+
+Jakson kulutusvaikutus jakautuu laitteiden kesken täsmälleen niiden kWh-osuuksien suhteessa. Jaetaan kulutus laitteeseen (`K_d`) ja muuhun kulutukseen (`K_o`, `K = K_d + K_o`):
+
+```text
+E = Σ(pᵢkᵢ)/K − A = (Σ(pᵢk_d,i) + Σ(pᵢk_o,i))/K − A
+  = (K_d/K)·(W_d − A) + (K_o/K)·(W_o − A) = (K_d/K)·E_d + (K_o/K)·E_o
+```
+
+Kertominen kWh-osuudella riittää, koska `E` on kulutuksen suhteen lineaarinen eikä `A` riipu kulutuksesta lainkaan. Laitteen osuus kokonaiskulutusvaikutuksesta on siis `E_d · K_d / K` (€/kWh) ja euroina **`E_d · K_d`**; euro-osuudet summautuvat täsmälleen (`E·K = Σ E_d·K_d`).
+
+**Tarkka tapa ilman uutta koodia:** lisää integraatio **toisen kerran** samalla hintalähteellä, ALV-asetuksella ja hinnan tarkkuudella ja valitse sen kulutussensoriksi laitteen oma energiamittari. Toinen lisäys laskee laitteelle suoraan `E_d`:n ja `W_d`:n; samalla kokoonpanolla lisäykset jakavat yhden hintavälimuistin. Laitenimen takia toisen lisäyksen entiteettitunnukset saavat `_2`-päätteen (nimeä ne tarvittaessa uudelleen kohdassa *Asetukset → Laitteet ja palvelut → Anturit*). Alla oleva esimerkki olettaa hinnan yksiköksi `€/kWh`.
+
+```yaml
+template:
+  - sensor:
+      - name: "Laitteen osuus kulutusvaikutuksesta"
+        unique_id: laite_osuus_kulutusvaikutuksesta
+        unit_of_measurement: "€/kWh"
+        state: >
+          {% set e = states('sensor.kulutusvaikutus_consumption_effect_current_month_2') | float(0) %}
+          {% set kd = state_attr('sensor.kulutusvaikutus_weighted_average_price_current_month_2', 'period_kwh') | float(0) %}
+          {% set k = state_attr('sensor.kulutusvaikutus_weighted_average_price_current_month', 'period_kwh') | float(0) %}
+          {{ (e * kd / k) | round(5) if k > 0 else 0 }}
+      - name: "Laitteen kulutusvaikutus euroina"
+        unique_id: laite_kulutusvaikutus_euroina
+        unit_of_measurement: "EUR"
+        state: >
+          {% set e = states('sensor.kulutusvaikutus_consumption_effect_current_month_2') | float(0) %}
+          {% set kd = state_attr('sensor.kulutusvaikutus_weighted_average_price_current_month_2', 'period_kwh') | float(0) %}
+          {{ (e * kd) | round(2) }}
+```
+
+Kuluvan päivän luku: vaihda `current_month` → `current_day`. Päättyneen kuukauden tarkistus laskulle: käytä laitelisäyksen kuukausianturin attribuutteja `previous_month_effect` ja `previous_month_kwh` samaan tapaan.
+
+**Esimerkki** (kuukausi, `K = 900 kWh`, `E = −0,80 c/kWh`):
+
+| Erä | kWh | `E_d` | Osuus (`€/kWh`) | Euroina |
+|---|---|---|---|---|
+| Ilmalämpöpumppu | 200 | −3,00 c/kWh | −0,00667 | −6,00 € |
+| Muu kulutus | 700 | −0,17 c/kWh | −0,00133 | −1,20 € |
+| Yhteensä | 900 | −0,80 c/kWh | −0,00800 | −7,20 € |
+
+**Varoitukset:**
+- Laitteella pitää olla oma kumulatiivinen energiamittari (`kWh`/`Wh`, `device_class: energy`), ja sen kulutuksen on oltava kokonaismittarin kulutuksen osajoukko – päällekkäinen mittaus laskee saman kWh:n kahdesti.
+- Molemmilla lisäyksillä sama hinnan tarkkuus ja ALV-asetus, muuten `A` ja `W` eivät ole vertailukelpoisia.
+- Ei takautuvaa täydennystä: kesken kuukautta tehty toinen lisäys kattaa vähemmän jaksoja, joten perusta lisäykset samana päivänä tai katso lukuja vasta seuraavasta täydestä kuukaudesta.
+- Jos hinnan yksikkö on `c/kWh`, myös laitekohtaiset luvut ovat sentteinä: vaihda mallipohjan `unit_of_measurement` ja jaa eurosumma sadalla.
+
+## Vertailu pörssisähkösopimukseen
+
+Merkitään lisäksi `b` = hybridisopimuksen perushinta ja `m` = pörssisopimuksen marginaali:
+
+```text
+hybridi:  (b + E) · K                     (laskulla perushinta + kulutusvaikutusrivi)
+pörssi:   (m + W) · K = (m + A + E) · K
+ero:      (b + E)·K − (m + A + E)·K = (b − m − A) · K
+```
+
+Kaksi seurausta:
+
+1. **Laskulla kulutusvaikutusrivi on `E · K`** – juuri se eurosumma, jonka anturit antavat (`consumption_effect_<jakso>` × `period_kwh`), esim. −0,80 c/kWh × 900 kWh = **−7,20 €**.
+2. **Sopimusten välisessä erossa `E` kumoutuu.** Hybridi on pörssisopimusta halvempi täsmälleen silloin, kun `b < m + A`. Oma ajoitus vaikuttaa samalla tavalla kummassakin sopimuksessa, joten ajoituksella tienattu euro on sama kummassa tahansa – kulutusvaikutus kertoo *miten hyvin ajoitit*, ei *kumpi sopimus on halvempi*.
+
+**Esimerkki** (900 kWh): `A = 3,99 c/kWh`, `E = −0,80 c/kWh` → `W = 3,19 c/kWh`; hybridi `b = 4,99 c/kWh` → 4,19 c/kWh; pörssi `m = 0,24 c/kWh` → 3,43 c/kWh; ero 0,76 c/kWh = **6,84 €** hybridin tappioksi, kun taas ajoitus tuotti 7,20 € hyödyn kummassakin sopimuksessa.
+
+```yaml
+template:
+  - sensor:
+      - name: "Kulutusvaikutus euroina (kuukausi)"
+        unique_id: kulutusvaikutus_euroina_kk
+        unit_of_measurement: "EUR"
+        state: >
+          {% set e = states('sensor.kulutusvaikutus_consumption_effect_current_month') | float(0) %}
+          {% set k = state_attr('sensor.kulutusvaikutus_weighted_average_price_current_month', 'period_kwh') | float(0) %}
+          {{ (e * k) | round(2) }}
+      - name: "Pörssin keskihinta (kuukausi)"
+        unique_id: porssin_keskihinta_kk
+        unit_of_measurement: "€/kWh"
+        state: >
+          {{ (states('sensor.kulutusvaikutus_weighted_average_price_current_month') | float(0)
+              - states('sensor.kulutusvaikutus_consumption_effect_current_month') | float(0)) | round(4) }}
+      - name: "Ero pörssisähköön (kuukausi)"
+        unique_id: ero_porssisahkoon_kk
+        unit_of_measurement: "EUR"
+        state: >
+          {% set b = 0.0499 %}   {# oma perushinta, €/kWh #}
+          {% set m = 0.0024 %}   {# pörssisopimuksen marginaali, €/kWh #}
+          {% set w = states('sensor.kulutusvaikutus_weighted_average_price_current_month') | float(0) %}
+          {% set e = states('sensor.kulutusvaikutus_consumption_effect_current_month') | float(0) %}
+          {% set k = state_attr('sensor.kulutusvaikutus_weighted_average_price_current_month', 'period_kwh') | float(0) %}
+          {{ ((b - m - (w - e)) * k) | round(2) }}
+```
+
+**Mitä vertailu ei mallinna:** siirto, sähkövero, perusmaksut ja muut kiinteät erät ovat molemmilla puolilla samat, joten ne jätetään erotuksesta pois ja lisätään erikseen laskun kokonaissummaa varten. Perushinta `b` ja marginaali `m` ovat sopimuskohtaisia tietoja, eivät integraation asetuksia. Vertailu olettaa saman kulutuksen molemmissa sopimuksissa.
