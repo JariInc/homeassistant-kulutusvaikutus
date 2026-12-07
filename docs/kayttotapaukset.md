@@ -2,24 +2,29 @@
 
 Kaksi laskuesimerkkiä: yksittäisen laitteen osuus kulutusvaikutuksesta ja kulutusvaikutteisen sopimuksen vertailu pörssisähkösopimukseen.
 
-Merkinnät: `K` = jakson kulutus (kWh), `W` = kulutuspainotettu keskihinta, `A` = pörssisähkön yksinkertainen keskihinta ja `E = W − A` = kulutusvaikutus. Integraatio ei julkaise `A`:ta omana anturina, mutta `A = W − E` (molemmat samasta jaksosta ja samassa yksikössä).
+Merkinnät: $K$ = jakson kulutus (kWh), $W$ = kulutuspainotettu keskihinta, $A$ = pörssisähkön yksinkertainen keskihinta ja $E = W - A$ = kulutusvaikutus. Integraatio ei julkaise $A$:ta omana anturina, mutta $A = W - E$ (molemmat samasta jaksosta ja samassa yksikössä).
 
 ## Yksittäisen laitteen osuus kulutusvaikutuksesta
 
-Jakson kulutusvaikutus jakautuu laitteiden kesken täsmälleen niiden kWh-osuuksien suhteessa. Jaetaan kulutus laitteeseen (`K_d`) ja muuhun kulutukseen (`K_o`, `K = K_d + K_o`):
+Jakson kulutusvaikutus jakautuu laitteiden kesken täsmälleen niiden kWh-osuuksien suhteessa. Jaetaan kulutus laitteeseen ($K_d$) ja muuhun kulutukseen ($K_o$, $K = K_d + K_o$):
 
-```text
-E = Σ(pᵢkᵢ)/K − A = (Σ(pᵢk_d,i) + Σ(pᵢk_o,i))/K − A
-  = (K_d/K)·(W_d − A) + (K_o/K)·(W_o − A) = (K_d/K)·E_d + (K_o/K)·E_o
-```
+$$
+\begin{aligned}
+E &= \frac{\sum p_i k_i}{K} - A
+   = \frac{\sum p_i k_{d,i} + \sum p_i k_{o,i}}{K} - A \\
+  &= \frac{K_d}{K}\,(W_d - A) + \frac{K_o}{K}\,(W_o - A)
+   = \frac{K_d}{K}\,E_d + \frac{K_o}{K}\,E_o
+\end{aligned}
+$$
 
-Kertominen kWh-osuudella riittää, koska `E` on kulutuksen suhteen lineaarinen eikä `A` riipu kulutuksesta lainkaan. Laitteen osuus kokonaiskulutusvaikutuksesta on siis `E_d · K_d / K` (€/kWh) ja euroina **`E_d · K_d`**; euro-osuudet summautuvat täsmälleen (`E·K = Σ E_d·K_d`). Suhteellinen osuus koko kulutusvaikutuksesta on sama asia prosentteina:
+Kertominen kWh-osuudella riittää, koska $E$ on kulutuksen suhteen lineaarinen eikä $A$ riipu kulutuksesta lainkaan. Laitteen osuus kokonaiskulutusvaikutuksesta on siis $E_d K_d / K$ (€/kWh) ja euroina **$E_d K_d$**; euro-osuudet summautuvat täsmälleen ($E K = \sum E_d K_d$). Suhteellinen osuus koko kulutusvaikutuksesta on sama asia prosentteina:
 
-```text
-osuus-% = E_d · K_d / (E · K) × 100        (summautuu 100 %:iin)
-```
+$$
+\text{osuus-\%} = \frac{E_d K_d}{E K} \times 100
+\quad (\text{summautuu } 100\,\text{\%:iin})
+$$
 
-**Tarkka tapa ilman uutta koodia:** lisää integraatio **toisen kerran** samalla hintalähteellä, ALV-asetuksella ja hinnan tarkkuudella ja valitse sen kulutussensoriksi laitteen oma energiamittari. Toinen lisäys laskee laitteelle suoraan `E_d`:n ja `W_d`:n; samalla kokoonpanolla lisäykset jakavat yhden hintavälimuistin. Laitenimen takia toisen lisäyksen entiteettitunnukset saavat `_2`-päätteen (nimeä ne tarvittaessa uudelleen kohdassa *Asetukset → Laitteet ja palvelut → Anturit*). Alla oleva esimerkki olettaa hinnan yksiköksi `€/kWh`.
+**Tarkka tapa ilman uutta koodia:** lisää integraatio **toisen kerran** samalla hintalähteellä, ALV-asetuksella ja hinnan tarkkuudella ja valitse sen kulutussensoriksi laitteen oma energiamittari. Toinen lisäys laskee laitteelle suoraan $E_d$:n ja $W_d$:n; samalla kokoonpanolla lisäykset jakavat yhden hintavälimuistin. Laitenimen takia toisen lisäyksen entiteettitunnukset saavat `_2`-päätteen (nimeä ne tarvittaessa uudelleen kohdassa *Asetukset → Laitteet ja palvelut → Anturit*). Alla oleva esimerkki olettaa hinnan yksiköksi `€/kWh`.
 
 ```yaml
 template:
@@ -52,9 +57,9 @@ template:
 
 Kuluvan päivän luku: vaihda `current_month` → `current_day`. Päättyneen kuukauden tarkistus laskulle: käytä laitelisäyksen kuukausianturin attribuutteja `previous_month_effect` ja `previous_month_kwh` samaan tapaan.
 
-**Esimerkki** (kuukausi, `K = 900 kWh`, `E = −0,80 c/kWh`):
+**Esimerkki** (kuukausi, $K = 900$ kWh, $E = -0{,}80$ c/kWh):
 
-| Erä | kWh | `E_d` | Osuus (`€/kWh`) | Euroina | Osuus koko efektistä |
+| Erä | kWh | $E_d$ | Osuus (`€/kWh`) | Euroina | Osuus koko efektistä |
 |---|---|---|---|---|---|
 | Ilmalämpöpumppu | 200 | −3,00 c/kWh | −0,00667 | −6,00 € | 83,3 % |
 | Muu kulutus | 700 | −0,17 c/kWh | −0,00133 | −1,20 € | 16,7 % |
@@ -62,27 +67,29 @@ Kuluvan päivän luku: vaihda `current_month` → `current_day`. Päättyneen ku
 
 **Varoitukset:**
 - Laitteella pitää olla oma kumulatiivinen energiamittari (`kWh`/`Wh`, `device_class: energy`), ja sen kulutuksen on oltava kokonaismittarin kulutuksen osajoukko – päällekkäinen mittaus laskee saman kWh:n kahdesti.
-- Molemmilla lisäyksillä sama hinnan tarkkuus ja ALV-asetus, muuten `A` ja `W` eivät ole vertailukelpoisia.
+- Molemmilla lisäyksillä sama hinnan tarkkuus ja ALV-asetus, muuten $A$ ja $W$ eivät ole vertailukelpoisia.
 - Ei takautuvaa täydennystä: kesken kuukautta tehty toinen lisäys kattaa vähemmän jaksoja, joten perusta lisäykset samana päivänä tai katso lukuja vasta seuraavasta täydestä kuukaudesta.
 - Jos hinnan yksikkö on `c/kWh`, myös laitekohtaiset luvut ovat sentteinä: vaihda mallipohjan `unit_of_measurement` ja jaa eurosumma sadalla.
-- Prosenttiosuus on eurosummien suhde (`E_d·K_d / (E·K)`), ei hintojen suhde. Se on epämääräinen, kun kuukauden koko efektin eurosumma on lähellä nollaa (laitteet kumoavat toisensa), ja voi ylittää 100 %, jos muu kulutus pienentää efektin eurosummaa eri suuntaan. Jos laite ja koko järjestelmä vaikuttavat eri suuntiin, prosentti on negatiivinen. Mallipohja palauttaa `0`, jos `E·K` on nolla.
+- Prosenttiosuus on eurosummien suhde ($E_d K_d / (E K)$), ei hintojen suhde. Se on epämääräinen, kun kuukauden koko efektin eurosumma $E K$ on lähellä nollaa (laitteet kumoavat toisensa), ja voi ylittää 100 %, jos muu kulutus pienentää efektin eurosummaa eri suuntaan. Jos laite ja koko järjestelmä vaikuttavat eri suuntiin, prosentti on negatiivinen. Mallipohja palauttaa `0`, jos $E K$ on nolla.
 
 ## Vertailu pörssisähkösopimukseen
 
-Merkitään lisäksi `b` = hybridisopimuksen perushinta ja `m` = pörssisopimuksen marginaali:
+Merkitään lisäksi $b$ = hybridisopimuksen perushinta ja $m$ = pörssisopimuksen marginaali:
 
-```text
-hybridi:  (b + E) · K                     (laskulla perushinta + kulutusvaikutusrivi)
-pörssi:   (m + W) · K = (m + A + E) · K
-ero:      (b + E)·K − (m + A + E)·K = (b − m − A) · K
-```
+$$
+\begin{aligned}
+\text{hybridi:}\quad &(b + E)K &&\text{(laskulla perushinta + kulutusvaikutusrivi)} \\
+\text{pörssi:}\quad &(m + W)K = (m + A + E)K \\
+\text{ero:}\quad &(b + E)K - (m + A + E)K = (b - m - A)K
+\end{aligned}
+$$
 
 Kaksi seurausta:
 
-1. **Laskulla kulutusvaikutusrivi on `E · K`** – juuri se eurosumma, jonka anturit antavat (`consumption_effect_<jakso>` × `period_kwh`), esim. −0,80 c/kWh × 900 kWh = **−7,20 €**.
-2. **Sopimusten välisessä erossa `E` kumoutuu.** Hybridi on pörssisopimusta halvempi täsmälleen silloin, kun `b < m + A`. Oma ajoitus vaikuttaa samalla tavalla kummassakin sopimuksessa, joten ajoituksella tienattu euro on sama kummassa tahansa – kulutusvaikutus kertoo *miten hyvin ajoitit*, ei *kumpi sopimus on halvempi*.
+1. **Laskulla kulutusvaikutusrivi on $E K$** – juuri se eurosumma, jonka anturit antavat (`consumption_effect_<jakso>` × `period_kwh`), esim. −0,80 c/kWh × 900 kWh = **−7,20 €**.
+2. **Sopimusten välisessä erossa $E$ kumoutuu.** Hybridi on pörssisopimusta halvempi täsmälleen silloin, kun $b < m + A$. Oma ajoitus vaikuttaa samalla tavalla kummassakin sopimuksessa, joten ajoituksella tienattu euro on sama kummassa tahansa – kulutusvaikutus kertoo *miten hyvin ajoitit*, ei *kumpi sopimus on halvempi*.
 
-**Esimerkki** (900 kWh): `A = 3,99 c/kWh`, `E = −0,80 c/kWh` → `W = 3,19 c/kWh`; hybridi `b = 4,99 c/kWh` → 4,19 c/kWh; pörssi `m = 0,24 c/kWh` → 3,43 c/kWh; ero 0,76 c/kWh = **6,84 €** hybridin tappioksi, kun taas ajoitus tuotti 7,20 € hyödyn kummassakin sopimuksessa.
+**Esimerkki** (900 kWh): $A = 3{,}99$ c/kWh, $E = -0{,}80$ c/kWh → $W = 3{,}19$ c/kWh; hybridi $b = 4{,}99$ c/kWh → 4,19 c/kWh; pörssi $m = 0{,}24$ c/kWh → 3,43 c/kWh; ero 0,76 c/kWh = **6,84 €** hybridin tappioksi, kun taas ajoitus tuotti 7,20 € hyödyn kummassakin sopimuksessa.
 
 ```yaml
 template:
@@ -112,4 +119,4 @@ template:
           {{ ((b - m - (w - e)) * k) | round(2) }}
 ```
 
-**Mitä vertailu ei mallinna:** siirto, sähkövero, perusmaksut ja muut kiinteät erät ovat molemmilla puolilla samat, joten ne jätetään erotuksesta pois ja lisätään erikseen laskun kokonaissummaa varten. Perushinta `b` ja marginaali `m` ovat sopimuskohtaisia tietoja, eivät integraation asetuksia. Vertailu olettaa saman kulutuksen molemmissa sopimuksissa.
+**Mitä vertailu ei mallinna:** siirto, sähkövero, perusmaksut ja muut kiinteät erät ovat molemmilla puolilla samat, joten ne jätetään erotuksesta pois ja lisätään erikseen laskun kokonaissummaa varten. Perushinta $b$ ja marginaali $m$ ovat sopimuskohtaisia tietoja, eivät integraation asetuksia. Vertailu olettaa saman kulutuksen molemmissa sopimuksissa.
