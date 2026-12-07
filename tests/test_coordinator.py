@@ -516,6 +516,10 @@ async def test_daily_fetch_is_armed_for_the_next_15_helsinki(
     monkeypatch.setattr(
         "custom_components.kulutusvaikutus.coordinator.datetime", AtHour
     )
+    monkeypatch.setattr(
+        "custom_components.kulutusvaikutus.coordinator._fetch_jitter",
+        lambda: timedelta(0),
+    )
 
     scheduled = coordinator._async_schedule_tomorrow_fetch()
 
@@ -940,3 +944,29 @@ async def test_the_running_interval_joins_the_simple_average_as_time_passes(
     await poll(coordinator, monkeypatch, T0 + 2 * HOUR + timedelta(minutes=1), 1)
     closed = coordinator.data.periods[PERIOD_CURRENT_MONTH]
     assert closed.simple_average == pytest.approx(0.30)  # the finished row, exactly
+
+
+async def test_the_daily_fetch_is_jittered(hass, mock_entry, monkeypatch) -> None:
+    """Independent installations spread their 15:00 fetch instead of hitting sahkotin together."""
+    coordinator = make_coordinator(hass, mock_entry, monkeypatch)
+    fake_now = datetime.now(ZoneInfo(TIME_ZONE)).replace(
+        hour=10, minute=0, second=0, microsecond=0
+    )
+
+    class AtHour(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return fake_now
+
+    monkeypatch.setattr(
+        "custom_components.kulutusvaikutus.coordinator.datetime", AtHour
+    )
+    monkeypatch.setattr(
+        "custom_components.kulutusvaikutus.coordinator._fetch_jitter",
+        lambda: timedelta(minutes=5),
+    )
+
+    scheduled = coordinator._async_schedule_tomorrow_fetch()
+
+    assert scheduled == fake_now.replace(hour=15, minute=5)
+    coordinator.async_stop()

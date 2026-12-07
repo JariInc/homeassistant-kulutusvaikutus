@@ -115,7 +115,7 @@ Bookkeeping: every row is folded into the running sums of its Helsinki calendar 
 - **Operational quirks:** `Cache-Control: max-age=900` (fetching the same range again within 15 min returns the same bytes — fetch only missing ranges instead); `Content-Type: text/plain` (parse the body as JSON regardless); malformed `start` → HTTP 500 (treat every non-200 as a failed fetch → backoff); a query without `end` redirects (302) to a normalised URL.
 - **Terms:** non-commercial use; "normal queries allowed, pointless loading not" — one range fetch per refresh at most, for a range the cache lacks.
 - **Resolution:** hourly or 15-minute, chosen in config; interval boundaries aligned to `Europe/Helsinki`.
-- **Tomorrow's prices:** Nord Pool publishes day-ahead around 14:00 EET (on 2026-12-03 only tomorrow's first hour existed at 12:50). The coordinator prefetches the range up to the end of tomorrow at setup and once a day at **15:00 Helsinki time** (an `async_track_point_in_utc_time` timer armed for the next local 15:00, re-armed daily — DST-correct, unlike a fixed UTC hour); any interval the cache still lacks is fetched lazily by `async_price` (§8). The API returns only what exists, so an early fetch is harmless.
+- **Tomorrow's prices:** Nord Pool publishes day-ahead around 14:00 EET (on 2026-12-03 only tomorrow's first hour existed at 12:50). The coordinator prefetches the range up to the end of tomorrow at setup and once a day at **15:00 Helsinki time plus up to 10 random minutes** (an `async_track_point_in_utc_time` timer armed for the next local 15:00 + `_fetch_jitter()`, re-armed daily — DST-correct, unlike a fixed UTC hour); the spread keeps independent installations from fetching in the same second; any interval the cache still lacks is fetched lazily by `async_price` (§8). The API returns only what exists, so an early fetch is harmless.
 - **Cache (HA-native options):**
 
   | Option | How | Verdict |
@@ -126,9 +126,9 @@ Bookkeeping: every row is folded into the running sums of its Helsinki calendar 
   | In-memory only | RAM dict | Loses everything on restart → wrong averages after boot. Reject |
   | SQLite file | Custom DB | Overkill; `Store` suffices at this volume. Reject |
 
-- **Backoff:** on fetch failure, retry with exponential backoff capped at **15 min** (e.g. 30 s → 1 min → 2 min → … → 15 min cap). While backing off, keep serving stale cached prices and mark sensors `unknown` only when cache has no row for "now".
+- **Backoff:** on fetch failure, retry with exponential backoff capped at **15 min** (e.g. 30 s → 1 min → 2 min → … → 15 min cap). The delay carries **0.8–1.0 jitter** so installations that failed together do not retry in lockstep, and the cap is applied before the jitter so the wait never exceeds 15 min. While backing off, keep serving stale cached prices and mark sensors `unknown` only when cache has no row for "now".
 - **Efficiency:** incremental fetch (only missing ranges), `aiohttp` session from HA helper, no busy-loop; a refresh costs O(days) aggregation (≤ 62 day records) plus cache lookups, and the trigger decides how often one is needed. Prices are kept for 60 days in the `Store`; the day sums are persisted and rehydrated separately (§5).
-- **One cache per configuration** (§11.19): every entry with the same resolution and VAT basis shares one `SahkotinSource` from `hass.data` — `.storage/kulutusvaikutus_prices_<resolution>_<vat|novat>`, one prefetch stream and one backoff. The per-entry files of earlier versions are left behind as dead caches; they hold nothing that cannot be refetched.
+- **One cache per configuration** (§11.19): every entry with the same resolution and VAT basis shares one `SahkotinSource` from `hass.data` — `.storage/kulutusvaikutus_prices_<resolution>_<vat|novat>`, one prefetch stream and one backoff. Concurrent callers serialise through one `asyncio.Lock` that covers the `Store` load and the fetch, so entries setting up together make one request and a restart serves the saved rows instead of refetching the range. The per-entry files of earlier versions are left behind as dead caches; they hold nothing that cannot be refetched.
 - **User sensor as source:** the integration reads the sensor's numeric state on every refresh and applies no VAT or unit conversion — the sensor's values are used as €/kWh as they are.
 
 ## 7. Configuration (config flow)
@@ -158,7 +158,7 @@ Validation happens in the flow (the entity exists and is numeric, the consumptio
   2. **Price-period boundary**: an `async_track_point_in_utc_time` timer on `interval_start(now) + interval` (UTC arithmetic, DST-correct), always — regardless of the setting; it re-arms in a `finally`, so a failing refresh does not stop the chain.
   3. **Price sensor** (sensor source only): any state change of the user's spot sensor. The price axis is not a value trigger.
 - Sensor entities use `CoordinatorEntity`, so HA writes their state once per refresh.
-- Separate lightweight **fetch scheduler** for sahkotin.fi: initial prefetch at setup, the daily 15:00 EET timer, and the lazy fetch inside `async_price` when the cache lacks an interval. Reuses the same `aiohttp` session.
+- Separate lightweight **fetch scheduler** for sahkotin.fi: initial prefetch at setup, the daily 15:00 EET timer (plus up to 10 min jitter, §6), and the lazy fetch inside `async_price` when the cache lacks an interval. Reuses the same `aiohttp` session; one fetch at a time per shared source (§11.19).
 
 ## 9. Error handling & availability
 
