@@ -78,11 +78,11 @@ entities:
     filters:
       - delta        # kertymästä päivän kWh
       - store_var: kwh
-  # Pörssisähkön hinta: päivän viimeinen arvo × päivän kWh.
+  # Pörssisähkön hinta: päivän ylin arvo (= päivän lopullinen keskihinta) × päivän kWh.
   - entity: sensor.kulutusvaikutus_weighted_average_price_current_day
     name: Pörssisähkö
     type: bar
-    statistic: state
+    statistic: max
     period: day
     unit_of_measurement: "€"
     marker:
@@ -99,11 +99,24 @@ entities:
               }),
             };
           }
+  # Apusarja: päivän efektin alin arvo. Kulutusvaikutus voi olla myös negatiivinen,
+  # jolloin päivän lopullinen arvo on minimi eikä maksimi.
+  - entity: sensor.kulutusvaikutus_consumption_effect_current_day
+    name: Efekti (min)
+    type: bar
+    statistic: min
+    period: day
+    unit_of_measurement: "€"
+    visible: false
+    showlegend: false
+    hoverinfo: skip
+    filters:
+      - store_var: efeff_min
   # Oma sopimus: (perushinta + kulutusvaikutus) × päivän kWh.
   - entity: sensor.kulutusvaikutus_consumption_effect_current_day
     name: Efektiivinen hinta
     type: bar
-    statistic: state
+    statistic: max
     period: day
     unit_of_measurement: "€"
     marker:
@@ -113,9 +126,13 @@ entities:
           ({ xs, ys, vars }) => {
             const base = 0.0799; // perushinta €/kWh, esim. 7,99 c/kWh
             const kwh = new Map((vars.kwh?.xs ?? []).map((x, i) => [+x, vars.kwh.ys[i]]));
+            const low = new Map((vars.efeff_min?.xs ?? []).map((x, i) => [+x, vars.efeff_min.ys[i]]));
             return {
               xs,
-              ys: ys.map((effect, i) => {
+              ys: ys.map((high, i) => {
+                const min = low.get(+xs[i]);
+                // Päivän efektin lopullinen arvo on se, jonka itseisarvo on suurempi.
+                const effect = min == null ? high : high == null ? min : Math.abs(high) >= Math.abs(min) ? high : min;
                 const k = kwh.get(+xs[i]);
                 return effect == null || k == null ? null : k * (base + effect);
               }),
@@ -137,7 +154,7 @@ config:
 ### Miten kuvaaja laskee
 
 - **Kulutus:** energiamittarin päivittäinen kertymä (`statistic: sum, period: day`) ja `delta`-suodatin antavat päivän kWh:n pitkän aikavälin tilastoista; kortti ei tue `change`-statistiikkaa suoraan.
-- **Hinnat:** `statistic: state, period: day` poimii päivän *viimeisen* arvon integraation päiväanturista, eli päivän lopullisen painotetun keskihinnan ja kulutusvaikutuksen. Päiväanturit nollautuvat keskiyöllä, joten jokainen pylväs on itsenäinen eikä kuukauden vaihde näy piikkinä.
+- **Hinnat:** integraation päiväanturit ovat juoksevia arvoja, jotka nollautuvat keskiyöllä, joten päivän lopullinen luku on sarjan ääriarvo: painotettu keskihinta kasvaa kohden lopullistaan (`statistic: max`) ja kulutusvaikutus liikkuu nollasta joko ylös tai alas (siksi apusarja `statistic: min` ja valinta itseisarvon mukaan). Päiväanturit nollautuvat keskiyöllä, joten jokainen pylväs on itsenäinen eikä kuukauden vaihde näy piikkinä.
 - **Akseli:** kaikilla kolmella sarjalla on `unit_of_measurement: "€"`, joten ne osuvat samalle akselille ilman `yaxis`-avainta (kortti jakaa akselit yksikön mukaan). Apusarja on `visible: false`, joten se ei vaikuta akselin skaalaan.
 - **Yhdistäminen:** ensimmäinen sarja tallentaa päivän kWh:n `store_var`-suodattimella (`visible: false` piilottaa itse pylvään, mutta suodattimet ajetaan silti). Hintasarjat hakevat `fn`-suodattimessa saman aikaleiman kWh:n `vars.kwh`-sarjasta ja kertovat sillä; jos aikaleima puuttuu, pylväs jää tyhjäksi.
 
@@ -147,7 +164,7 @@ config:
 2. Kokeile ensin pelkkää hintasarjaa ilman `filters`-osaa. Jos pylväät ilmestyvät, vika on `vars.kwh`-sarjassa (energiamittarin `statistic: sum` tai `delta`).
 3. Tarkista, että pitkän aikavälin tilastoja on: *Asetukset → Kehittäjätyökalut → Tilastot* → hae *kulutusvaikutus*. Päivätason rivit ilmestyvät vasta, kun integraatio on ollut käynnissä yli tunnin ajan.
 4. Lisää `fn`-suodattimen alkuun `console.log(xs.length, ys.slice(0, 3))` nähdäksesi, tuleeko sarjaan yhtään arvoa – `null` tarkoittaa, ettei kyseiselle päivälle löytynyt arvoa.
-5. `statistic: state` vaatii, että Home Assistant tallentaa tilastoihin päivän viimeisen tilan. Jos arvot ovat tyhjiä, kokeile `statistic: max` (painotettu keskihinta) tai jätä `statistic` pois ja käytä tilahistoriaa lyhyemmällä `hours_to_show`-arvolla.
+5. `statistic: state` palautti tyhjän sarjan näille antureille – käytä `max`/`min`-ääriarvoja kuten esimerkissä. Jos arvot ovat silti tyhjiä, jätä `statistic` pois ja käytä tilahistoriaa lyhyemmällä `hours_to_show`-arvolla.
 
 ### Huomiot
 
