@@ -47,10 +47,10 @@ Avaa *Asetukset → Laitteet ja palvelut → Lisää integraatio* ja hae *Kulutu
 | Lisäjaksot | Kuluvan kuukauden lisäksi luotavat tarkastelujaksot (7 / 14 / 30 / 60 päivää) | 30 päivää |
 | Halvan sähkön vertailujakso | Kuluva kuukausi tai jokin valituista lisäjaksoista | Kuluva kuukausi |
 | Päivityksen liipaisin | Milloin arvot lasketaan uudelleen: `realtime` (jokaisella mittarin päivityksellä, enintään kerran sekunnissa), `1 Wh`, `10 Wh`, `100 Wh`, `1 kWh` (kun mittarilukema on muuttunut vähintään sen verran) tai `price_period` (vain hintajakson vaihtuessa). Hintajakson vaihtuessa arvot päivittyvät aina | `10 Wh` |
-| Tehollinen hinta | Luo kuluvalle kuukaudelle tehollisen hinnan anturin: sopimuksen perushinta + kulutusvaikutus | Ei käytössä |
-| Sopimuksen perushinta | Sopimuksen perushinta (*perushinta*) sentteinä kilowattitunnilta, esim. `7,99`; pakollinen, kun tehollinen hinta on käytössä | – |
+| Efektiivinen hinta | Luo kuluvalle kuukaudelle efektiivisen hinnan anturin: sopimuksen perushinta + kulutusvaikutus | Ei käytössä |
+| Sopimuksen perushinta | Sopimuksen perushinta (*perushinta*) sentteinä kilowattitunnilta, esim. `7,99`; pakollinen, kun efektiivinen hinta on käytössä | – |
 
-Hinnan tarkkuutta, ALV-valintaa, lisäjaksoja, vertailujaksoa, päivityksen liipaisinta, tehollisen hinnan asetusta ja perushintaa voi muuttaa jälkikäteen integraation asetuksista (*Määritä*). Hintalähteen tai kulutussensorin vaihtaminen edellyttää integraation poistamista ja lisäämistä uudelleen.
+Hinnan tarkkuutta, ALV-valintaa, lisäjaksoja, vertailujaksoa, päivityksen liipaisinta, efektiivisen hinnan asetusta ja perushintaa voi muuttaa jälkikäteen integraation asetuksista (*Määritä*). Hintalähteen tai kulutussensorin vaihtaminen edellyttää integraation poistamista ja lisäämistä uudelleen.
 
 ## Anturit
 
@@ -60,7 +60,7 @@ Entiteettitunnukset (`entity_id`) muodostetaan englanniksi, ja näyttönimet mä
 |---|---|
 | `sensor.kulutusvaikutus_consumption_effect_<jakso>` | Jakson kulutusvaikutus (`€/kWh` tai `c/kWh`); tila on `unknown`, kunnes jaksolla on kulutusta |
 | `sensor.kulutusvaikutus_weighted_average_price_<jakso>` | Jakson kulutuspainotettu keskihinta (`€/kWh` tai `c/kWh`) |
-| `sensor.kulutusvaikutus_effective_price_current_month` | Tehollinen hinta (`€/kWh` tai `c/kWh`): sopimuksen perushinta + kuluvan kuukauden kulutusvaikutus. Vain kun *Tehollinen hinta* on valittu asetuksista |
+| `sensor.kulutusvaikutus_effective_price_current_month` | Efektiivinen hinta (`€/kWh` tai `c/kWh`): sopimuksen perushinta + kuluvan kuukauden kulutusvaikutus. Vain kun *Efektiivinen hinta* on valittu asetuksista |
 | `binary_sensor.kulutusvaikutus_cheap_electricity` | Halpa sähkö: päällä (`on`), kun nykyhinta alittaa vertailujakson painotetun keskihinnan |
 
 `<jakso>` on `current_day` (kuluva päivä), `current_month` (kuluva kuukausi), `last_7_days`, `last_14_days`, `last_30_days` tai `last_60_days`. Kuluva päivä ja kuluva kuukausi ovat aina mukana; 7/14/30/60 päivän jaksot valitaan asetuksista. Kun jakson valinnan poistaa, sen anturit poistetaan käytöstä (integraation poistamana), ja valinta palauttaa samat anturit entiselleen. Itse poistettu anturi pysyy poissa käytöstä.
@@ -68,7 +68,7 @@ Entiteettitunnukset (`entity_id`) muodostetaan englanniksi, ja näyttönimet mä
 Lisäattribuutit:
 - **Jaksoanturit:** `period_start`, `period_end`, `period_kwh`, `intervals`, `resolution`, `vat_included`, `price_source`, `last_update`.
 - **Kuluvan kuukauden anturit:** yllä mainittujen lisäksi edellisen päättyneen kuukauden luvut sähkölaskun tarkistamista varten: `previous_month`, `previous_month_effect`, `previous_month_weighted_average_price`, `previous_month_kwh`.
-- **Tehollisen hinnan anturi:** `base_price` (sopimuksen perushinta näyttöyksikössä) sekä muut jaksoanturin tiedot.
+- **Efektiivisen hinnan anturi:** `base_price` (sopimuksen perushinta näyttöyksikössä) sekä muut jaksoanturin tiedot.
 - **Halvan sähkön binäärianturi:** `current_price`, `weighted_average`, `tracking_period` ja yhteiset metatiedot, joihin kuuluu `price_unit`.
 
 Laskuesimerkit: [Käyttötapaukset](docs/kayttotapaukset.md) – laitekohtainen osuus ja vertailu pörssisähkösopimukseen.
@@ -80,7 +80,7 @@ Laskuesimerkit: [Käyttötapaukset](docs/kayttotapaukset.md) – laitekohtainen 
 - **Ei takautuvaa täydennystä:** uudessa asennuksessa laskenta alkaa käyttöönottohetkestä – kuluvan kuukauden aiempia päiviä ei haeta takautuvasti Home Assistantin historiasta (`recorder`) tai tilastoista.
 - **Aikavyöhyke ja kesäaika:** kuukausirajat ja hintajaksot määräytyvät Suomen ajan (`Europe/Helsinki`) mukaan. Kellonsiirtopäivinä vuorokaudessa on 23 tai 25 tuntia.
 - **Nollakulutus ja puuttuvat tiedot:** jaksot, joissa kulutus on nolla, lasketaan mukaan pörssisähkön keskihintaan, mutta ne eivät vaikuta kulutuspainotettuun keskihintaan. Jos mittarilukema tai hintatieto puuttuu, jakso ohitetaan ja lokiin kirjataan kertaalleen varoitus.
-- **Tehollinen hinta:** valinnainen anturi, joka lisää sopimuksen perushinnan (*perushinta*) kulutusvaikutukseen: `tehollinen hinta = perushinta + kulutusvaikutus`. Perushinta syötetään sentteinä kilowattitunnilta sellaisenaan kuin sopimuksessa lukee, eikä siihen lisätä ALV:ta eikä siihen sovelleta hintalähdettä. Anturi luodaan vain kuluvalle kuukaudelle eli laskutusjaksolle.
+- **Efektiivinen hinta:** valinnainen anturi, joka lisää sopimuksen perushinnan (*perushinta*) kulutusvaikutukseen: `efektiivinen hinta = perushinta + kulutusvaikutus`. Perushinta syötetään sentteinä kilowattitunnilta sellaisenaan kuin sopimuksessa lukee, eikä siihen lisätä ALV:ta eikä siihen sovelleta hintalähdettä. Anturi luodaan vain kuluvalle kuukaudelle eli laskutusjaksolle.
 - **Hintojen haku ja vikasietoisuus:** seuraavan vuorokauden hinnat haetaan `sahkotin.fi`-palvelusta päivittäin klo 15 Suomen aikaa sekä tarvittaessa puuttuvilta jaksoilta. Jos haku epäonnistuu, käytetään välimuistissa olevia hintoja ja hakua yritetään uudelleen kasvavin välein (30 s → enintään 15 min). Samalla hinnan tarkkuudella ja ALV-asetuksella toimivat integraatiot käyttävät yhteistä hintavälimuistia, joten useampi asennus ei hae samoja hintoja moneen kertaan.
 
 ## Vianmääritys
