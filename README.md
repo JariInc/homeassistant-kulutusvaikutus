@@ -73,6 +73,8 @@ Lisäattribuutit:
 
 Laskuesimerkit: [Käyttötapaukset](docs/kayttotapaukset.md) – laitekohtainen osuus ja vertailu pörssisähkösopimukseen.
 
+Valmis kuvaaja: [Plotly-kuvaaja](docs/plotly-kuvaaja.md) – pörssihinta, painotettu keskihinta ja kulutusvaikutus samassa kuvaajassa.
+
 ## Laskentaperiaatteet
 
 - **Jaksotus:** kun tunti- tai varttijakso päättyy, sen hinta ja kulutus summataan kyseisen vuorokauden lukuihin. Kulutus saadaan energiamittarin jakson loppu- ja alkulukeman erotuksesta. Kuluva jakso näkyy luvuissa alustavana koko ajan: arvot päivittyvät valitun liipaisimen mukaan ja hintajakson vaihtuessa aina, ja jakson päättyessä alustava rivi korvautuu lopullisella. Yksinkertaisessa keskihinnassa kuluvan jakson hinta painotetaan kuluneella osuudella jaksosta, joten arvo ei hyppää hintajakson vaihtuessa.
