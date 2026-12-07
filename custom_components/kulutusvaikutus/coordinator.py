@@ -9,6 +9,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 import logging
+import random
 from typing import TypedDict
 from zoneinfo import ZoneInfo
 
@@ -51,9 +52,16 @@ from .prices import PriceSource, create_price_source, numeric_state
 _LOGGER = logging.getLogger(__name__)
 # sahkotin.fi publishes tomorrow's prices around 14:00 Helsinki time.
 _TOMORROW_FETCH_HOUR = 15
+# Up to ten minutes of spread after 15:00, so independent installations do not fetch together.
+_FETCH_JITTER_SECONDS = 600.0
 _SUMS_STORE_VERSION = 1
 # A realtime meter may fire several times a second; one refresh per second is plenty.
 _MIN_REFRESH_GAP = timedelta(seconds=1)
+
+
+def _fetch_jitter() -> timedelta:
+    """A random offset for the daily fetch, spread across installations."""
+    return timedelta(seconds=random.uniform(0, _FETCH_JITTER_SECONDS))
 
 
 @dataclass(frozen=True, slots=True)
@@ -347,6 +355,7 @@ class KulutusvaikutusCoordinator(DataUpdateCoordinator[KulutusvaikutusData]):
         )
         if next_fetch <= now:
             next_fetch += timedelta(days=1)
+        next_fetch += _fetch_jitter()
         self._unsub_daily = async_track_point_in_utc_time(
             self.hass, self._async_tomorrow_fetch, dt_util.as_utc(next_fetch)
         )
