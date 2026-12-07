@@ -120,3 +120,14 @@ template:
 ```
 
 **Mitä vertailu ei mallinna:** siirto, sähkövero, perusmaksut ja muut kiinteät erät ovat molemmilla puolilla samat, joten ne jätetään erotuksesta pois ja lisätään erikseen laskun kokonaissummaa varten. Perushinta $b$ ja marginaali $m$ ovat sopimuskohtaisia tietoja, eivät integraation asetuksia. Vertailu olettaa saman kulutuksen molemmissa sopimuksissa.
+
+## Template-anturit käyttöliittymästä
+
+Edellä olevat mallipohjat voi tehdä myös ilman YAML-muokkausta. Mallipohja-apuohjelma luo aina yhden anturin, joten toista vaiheet jokaiselle anturille:
+
+1. *Asetukset → Laitteet ja palvelut → Apuohjelmat* → **Luo apuohjelma** → **Mallipohja** → **Mallipohja-anturi** (*Template → Template sensor*).
+2. Anna anturille nimi, esim. *Laitteen osuus kulutusvaikutuksesta*.
+3. Liitä **Tila**-kenttään mallipohja sellaisenaan – myös `{% set %}`-rivit käyvät. YAML-esimerkin `name`, `unique_id` ja `unit_of_measurement` korvautuvat lomakkeen kentillä.
+4. Aseta **Mittayksikkö** esimerkin mukaan: `€/kWh`, `EUR` tai `%`. Älä valitse laiteluokkaa (*device class*); jos lomake tarjoaa tilaluokkaa (*state class*), valitse *Measurement*.
+
+Apuohjelma tallentuu Home Assistantin omaan tallennustilaan ja säilyy uudelleenkäynnistyksen yli. Se näkyy samassa listassa kuin `configuration.yaml`-tiedostoon kirjoitetut mallipohjat, ja sen voi poistaa tai muokata samasta valikosta.
