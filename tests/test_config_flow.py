@@ -8,7 +8,9 @@ import pytest
 from custom_components.kulutusvaikutus.config_flow import _settings_schema
 from custom_components.kulutusvaikutus.const import (
     CONF_ADDITIONAL_PERIODS,
+    CONF_BASE_PRICE,
     CONF_CONSUMPTION_ENTITY_ID,
+    CONF_EFFECTIVE_PRICE,
     CONF_PRICE_UNIT,
     CONF_RESOLUTION,
     CONF_SPOT_ENTITY_ID,
@@ -241,3 +243,45 @@ async def test_the_price_unit_is_an_option(hass, mock_entry) -> None:
 
     assert result["type"] is FlowResultType.CREATE_ENTRY
     assert mock_entry.options[CONF_PRICE_UNIT] == "cent"
+
+
+async def test_effective_price_needs_a_base_price(hass) -> None:
+    hass.states.async_set("sensor.meter", "1", ENERGY)
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": config_entries.SOURCE_USER}
+    )
+
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {**USER_INPUT, CONF_EFFECTIVE_PRICE: True}
+    )
+
+    assert result["type"] is FlowResultType.FORM
+    assert result["errors"] == {CONF_BASE_PRICE: "base_price_required"}
+
+
+async def test_effective_price_accepts_a_two_decimal_base_price(hass) -> None:
+    hass.states.async_set("sensor.meter", "1", ENERGY)
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": config_entries.SOURCE_USER}
+    )
+
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"],
+        {**USER_INPUT, CONF_EFFECTIVE_PRICE: True, CONF_BASE_PRICE: 7.99},
+    )
+
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert result["options"][CONF_BASE_PRICE] == 7.99
+
+
+async def test_the_base_price_is_editable_in_the_options_flow(hass, mock_entry) -> None:
+    mock_entry.add_to_hass(hass)
+    result = await hass.config_entries.options.async_init(mock_entry.entry_id)
+
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"],
+        {**MOCK_OPTIONS, CONF_EFFECTIVE_PRICE: True, CONF_BASE_PRICE: 7.99},
+    )
+
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert mock_entry.options[CONF_BASE_PRICE] == 7.99

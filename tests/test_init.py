@@ -23,7 +23,7 @@ SENSOR_KEYS = [
     f"{value}_{period}"
     for value in ("consumption_effect", "weighted_average_price")
     for period in ("current_month", "current_day", "7d", "30d")
-] + ["cheap_electricity_ratio"]
+]
 
 
 def object_id(entity_id: str | None) -> str:
@@ -71,7 +71,7 @@ async def test_setup_and_unload(hass, mock_entry, aioclient_mock) -> None:
                 "last_30_days",
             )
         ]
-        + ["cheap_electricity_ratio", "cheap_electricity"]
+        + ["cheap_electricity"]
     )
     assert hass.states.get(cheap_id).state == "unknown"
     assert hass.states.get(entity_ids[0]).state == "unknown"

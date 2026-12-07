@@ -47,8 +47,10 @@ Avaa *Asetukset → Laitteet ja palvelut → Lisää integraatio* ja hae *Kulutu
 | Lisäjaksot | Kuluvan kuukauden lisäksi luotavat tarkastelujaksot (7 / 14 / 30 / 60 päivää) | 30 päivää |
 | Halvan sähkön vertailujakso | Kuluva kuukausi tai jokin valituista lisäjaksoista | Kuluva kuukausi |
 | Päivityksen liipaisin | Milloin arvot lasketaan uudelleen: `realtime` (jokaisella mittarin päivityksellä, enintään kerran sekunnissa), `1 Wh`, `10 Wh`, `100 Wh`, `1 kWh` (kun mittarilukema on muuttunut vähintään sen verran) tai `price_period` (vain hintajakson vaihtuessa). Hintajakson vaihtuessa arvot päivittyvät aina | `10 Wh` |
+| Tehollinen hinta | Luo kuluvalle kuukaudelle tehollisen hinnan anturin: sopimuksen perushinta + kulutusvaikutus | Ei käytössä |
+| Sopimuksen perushinta | Sopimuksen perushinta (*perushinta*) sentteinä kilowattitunnilta, esim. `7,99`; pakollinen, kun tehollinen hinta on käytössä | – |
 
-Hinnan tarkkuutta, ALV-valintaa, lisäjaksoja, vertailujaksoa ja päivityksen liipaisinta voi muuttaa jälkikäteen integraation asetuksista (*Määritä*). Hintalähteen tai kulutussensorin vaihtaminen edellyttää integraation poistamista ja lisäämistä uudelleen.
+Hinnan tarkkuutta, ALV-valintaa, lisäjaksoja, vertailujaksoa, päivityksen liipaisinta, tehollista hintaa ja perushintaa voi muuttaa jälkikäteen integraation asetuksista (*Määritä*). Hintalähteen tai kulutussensorin vaihtaminen edellyttää integraation poistamista ja lisäämistä uudelleen.
 
 ## Anturit
 
@@ -58,6 +60,7 @@ Entiteettitunnukset (`entity_id`) muodostetaan englanniksi, ja näyttönimet mä
 |---|---|
 | `sensor.kulutusvaikutus_consumption_effect_<jakso>` | Jakson kulutusvaikutus (`€/kWh` tai `c/kWh`); tila on `unknown`, kunnes jaksolla on kulutusta |
 | `sensor.kulutusvaikutus_weighted_average_price_<jakso>` | Jakson kulutuspainotettu keskihinta (`€/kWh` tai `c/kWh`) |
+| `sensor.kulutusvaikutus_effective_price_current_month` | Tehollinen hinta (`€/kWh` tai `c/kWh`): sopimuksen perushinta + kuluvan kuukauden kulutusvaikutus. Vain kun *Tehollinen hinta* on valittu asetuksista |
 | `sensor.kulutusvaikutus_cheap_electricity_ratio` | Sähkön edullisuussuhde `0–1`: `0`, kun nykyhinta on vähintään vertailujakson keskihinnan verran, ja `1`, kun hinta alittaa keskihinnan vähintään sen itseisarvon verran (positiivisella keskihinnalla `≤ 0 €/kWh`) |
 | `binary_sensor.kulutusvaikutus_cheap_electricity` | Halpa sähkö: päällä (`on`), kun nykyhinta alittaa vertailujakson painotetun keskihinnan |
 
@@ -66,6 +69,7 @@ Entiteettitunnukset (`entity_id`) muodostetaan englanniksi, ja näyttönimet mä
 Lisäattribuutit:
 - **Jaksoanturit:** `period_start`, `period_end`, `period_kwh`, `intervals`, `resolution`, `vat_included`, `price_source`, `last_update`.
 - **Kuluvan kuukauden anturit:** yllä mainittujen lisäksi edellisen päättyneen kuukauden luvut sähkölaskun tarkistamista varten: `previous_month`, `previous_month_effect`, `previous_month_weighted_average_price`, `previous_month_kwh`.
+- **Tehollisen hinnan anturi:** `base_price` (sopimuksen perushinta näyttöyksikössä) sekä muut jaksoanturin tiedot.
 - **Halvan sähkön anturit:** `current_price`, `weighted_average` (sekä binäärianturilla `tracking_period`) ja yhteiset metatiedot, joihin kuuluu `price_unit`.
 
 Laskuesimerkit laitekohtaisesta osuudesta ja vertailusta pörssisähkösopimukseen: [Käyttötapauksia](#käyttötapauksia).
@@ -77,6 +81,7 @@ Laskuesimerkit laitekohtaisesta osuudesta ja vertailusta pörssisähkösopimukse
 - **Ei takautuvaa täydennystä:** uudessa asennuksessa laskenta alkaa käyttöönottohetkestä – kuluvan kuukauden aiempia päiviä ei haeta takautuvasti Home Assistantin historiasta (`recorder`) tai tilastoista.
 - **Aikavyöhyke ja kesäaika:** kuukausirajat ja hintajaksot määräytyvät Suomen ajan (`Europe/Helsinki`) mukaan. Kellonsiirtopäivinä vuorokaudessa on 23 tai 25 tuntia.
 - **Nollakulutus ja puuttuvat tiedot:** jaksot, joissa kulutus on nolla, lasketaan mukaan pörssisähkön keskihintaan, mutta ne eivät vaikuta kulutuspainotettuun keskihintaan. Jos mittarilukema tai hintatieto puuttuu, jakso ohitetaan ja lokiin kirjataan kertaalleen varoitus.
+- **Tehollinen hinta:** valinnainen anturi, joka lisää sopimuksen perushinnan (*perushinta*) kulutusvaikutukseen: `tehollinen hinta = perushinta + kulutusvaikutus`. Perushinta syötetään sentteinä kilowattitunnilta sellaisenaan kuin sopimuksessa lukee, eikä siihen lisätä ALV:ta eikä siihen sovelleta hintalähdettä. Anturi luodaan vain kuluvalle kuukaudelle eli laskutusjaksolle.
 - **Hintojen haku ja vikasietoisuus:** seuraavan vuorokauden hinnat haetaan `sahkotin.fi`-palvelusta päivittäin klo 15 Suomen aikaa sekä tarvittaessa puuttuvilta jaksoilta. Jos haku epäonnistuu, käytetään välimuistissa olevia hintoja ja hakua yritetään uudelleen kasvavin välein (30 s → enintään 15 min). Samalla hinnan tarkkuudella ja ALV-asetuksella toimivat integraatiot käyttävät yhteistä hintavälimuistia, joten useampi asennus ei hae samoja hintoja moneen kertaan.
 
 ## Käyttötapauksia
@@ -183,7 +188,7 @@ template:
 
 - **Anturin tila on `unknown`:** jaksolle ei ole kertynyt kulutusta, kulutussensorin tila ei ole numeerinen tai pörssihintaa ei ole saatu. Lokiin kirjataan syystä yksi varoitus. Jaksolle, jolla ei ole kulutusta, ei ole kulutuspainotettua keskihintaa.
 - **Integraatio odottaa alustusta (*setup retry*):** valittua kulutussensoria ei vielä löydy tai sitä ei tunnisteta energiamittariksi (`kWh`, `Wh`). Home Assistant yrittää alustusta automaattisesti uudelleen, kun sensori tulee käyttöön.
-- **Yksikön vaihto katkaisee pitkän aikavälin tilastot:** kun vaihdat hinnan yksikön euroista sentteihin tai takaisin, Home Assistant ei pysty muuntamaan aiempia tilastoja, koska `c/kWh` ei ole sille tuttu yksikkö. Tilastointi jatkuu vasta, kun vanhat tilastot on poistettu: *Asetukset → Kehittäjätyökalut → Tilastot*, hae *kulutusvaikutus* ja poista kunkin kuuden hintasensorin tilastot. Samalla poistuvat niiden aiemmat luvut; integraation oma tallennus ja kuluvan kauden laskenta säilyvät ennallaan.
+- **Yksikön vaihto katkaisee pitkän aikavälin tilastot:** kun vaihdat hinnan yksikön euroista sentteihin tai takaisin, Home Assistant ei pysty muuntamaan aiempia tilastoja, koska `c/kWh` ei ole sille tuttu yksikkö. Tilastointi jatkuu vasta, kun vanhat tilastot on poistettu: *Asetukset → Kehittäjätyökalut → Tilastot*, hae *kulutusvaikutus* ja poista kunkin hintasensorin tilastot. Samalla poistuvat niiden aiemmat luvut; integraation oma tallennus ja kuluvan kauden laskenta säilyvät ennallaan.
 - **Lukemat poikkeavat sähkölaskusta:** tarkista ALV-asetus ja huomioi, että omaa hintasensoria käytettäessä sen arvo luetaan sellaisenaan (`€/kWh`) ilman ALV-muunnosta. Jos integraatio on otettu käyttöön kesken kuukauden, luvut vastaavat sähkölaskua vasta seuraavasta täydestä kalenterikuukaudesta alkaen. Laskun erittely: [Vertailu pörssisähkösopimukseen](#vertailu-pörssisähkösopimukseen).
 
 ### Lokitus

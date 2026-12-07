@@ -11,7 +11,7 @@ Product requirement (normative):
 - Kulutusvaikutus is a Finnish electricity-contract type: **consumption-weighted average spot price − average spot price** for the same period, signed as on the bill: negative when consumption sat in the cheap hours, i.e. a credit.
 - Billing period is always a full calendar month; values reset on the 1st (Europe/Helsinki).
 - Sensors per period (§4): consumption effect + consumption-weighted average price. Periods: current day and current month always; last 7/14/30/60 days configurable (default preselect 30).
-- Cheap electricity (§4): boolean driven by current spot vs. tracking-period weighted average; numeric 0–1 linear version.
+- Cheap electricity (§4): boolean driven by current spot vs. tracking-period weighted average.
 - Spot prices: user-supplied HA sensor (numeric €/kWh) or fetched from [sahkotin.fi](https://sahkotin.fi/api) — fetch all available data, cache, exponential backoff capped at 15 min, fetch tomorrow after 15:00 EET.
 - Config options: spot source, price resolution (1h / 15min), price unit (`eur` / `cent`, §11.17), VAT basis, additional periods, tracking period, update trigger (`realtime` / `1wh` / `10wh` / `100wh` / `1kwh` / `price_period`, §11.15). See §7. Must run efficiently on Raspberry Pis.
 
@@ -60,8 +60,8 @@ sahkotin.fi/prices  (+ optional user spot/consumption sensors via HA state machi
 | `config_flow.py` | UI wizard + options flow (see §7) |
 | `coordinator.py` | `DataUpdateCoordinator[KulutusvaikutusData]`; owns the refresh triggers (§8), folds finished intervals, publishes one result set |
 | `prices.py` | sahkotin.fi client, cache, exponential backoff, daily 15:00 EET tomorrow-fetch, or the user's price sensor |
-| `calculation.py` | **pure, HA-free** math: weighted avg, simple avg, effect, cheap-electricity ratio. Incremental aggregation, O(n) per update |
-| `sensor.py` | SensorEntities for effect + weighted avg per period, cheap-electricity numeric |
+| `calculation.py` | **pure, HA-free** math: weighted avg, simple avg, effect, cheap-electricity boolean. Incremental aggregation, O(n) per update |
+| `sensor.py` | SensorEntities for effect + weighted avg per period |
 | `binary_sensor.py` | Cheap-electricity boolean (read-only `binary_sensor`, see §11.1) |
 | `const.py` | period definitions, unit keys, config keys, storage version |
 
@@ -79,6 +79,7 @@ For **each configured period** (the current month and the current day always; pl
 |--------|------|---------|
 | `consumption_effect` | sensor €/kWh or c/kWh | `weighted_average − average` for the period, signed as on the bill |
 | `weighted_average_price` | sensor €/kWh or c/kWh | consumption-weighted average price for the period |
+| `effective_price_current_month` | sensor €/kWh or c/kWh | opt-in (§11.20): the contract's base price + the current month's consumption effect — the price the bill charges per kWh |
 
 The unit follows the `price_unit` option (§7): the math and the `Store` always stay in €/kWh, only the entities scale (×100 for cents, 2 decimals instead of 4) and carry `price_unit` in their attributes.
 
@@ -87,7 +88,6 @@ Plus, relative to the selected **tracking period**:
 | Sensor | Meaning |
 |--------|---------|
 | `cheap_electricity` (binary) | `true` when current spot price < tracking weighted average → consuming now lowers the effect |
-| `cheap_electricity_ratio` (numeric 0–1) | `0` when price ≥ weighted avg (linearly grows), `1` when the price is below the weighted average by at least the average's own size (i.e. ≤ 0 for a positive average). Formula: `max(0, min(1, (weighted_avg − price) / abs(weighted_avg)))`, with `weighted_avg = 0` → `1` if `price < 0` else `0`. The ratio is > 0 exactly when `cheap_electricity` is true, for either sign of the average |
 
 Attributes: period start/end, kWh and intervals of the period, resolution, VAT basis, price source and unit, last update. State stays a plain float; metadata in attributes (HA convention).
 
@@ -111,7 +111,7 @@ Bookkeeping: every row is folded into the running sums of its Helsinki calendar 
 
 - **API:** `GET https://sahkotin.fi/prices?start=<ISO-8601>&end=<ISO-8601>[&quarter][&vat][&fix]` — public, **no API key**, free for non-commercial use; Nord Pool day-ahead data served by Pakastin Oy (docs: https://sahkotin.fi/api, see §11.5). The range is `[start, end)` and the response holds *every* interval in it: `{"prices":[{"date":"2026-09-01T21:00:00.000Z","value":…}, …]}` with `date` = interval start (UTC) — so one request fetches all available data for the range, not just "now".
 - **Units and flags:** default €/MWh; `fix` → snt/kWh; `vat` → ×1.255 (25.5 % Finnish VAT); `quarter` → 15-minute MTU prices instead of hourly. Convert to €/kWh once, in `prices.py`.
-- **VAT basis:** user-selectable (§7), default VAT-inclusive via the `vat` flag. Only that basis reproduces the bill (validated 2026-12-03: September 2026 → 7.153 / 4.991 / 2.162 c/kWh vs bill 7.15 / 4.99 / 2.16; ex-VAT gives 5.70 / 3.98 / 1.72). The cheap-electricity ratio and boolean are scale-invariant and unaffected — see §11.7.
+- **VAT basis:** user-selectable (§7), default VAT-inclusive via the `vat` flag. Only that basis reproduces the bill (validated 2026-12-03: September 2026 → 7.153 / 4.991 / 2.162 c/kWh vs bill 7.15 / 4.99 / 2.16; ex-VAT gives 5.70 / 3.98 / 1.72). The cheap-electricity boolean is scale-invariant and unaffected — see §11.7.
 - **Operational quirks:** `Cache-Control: max-age=900` (fetching the same range again within 15 min returns the same bytes — fetch only missing ranges instead); `Content-Type: text/plain` (parse the body as JSON regardless); malformed `start` → HTTP 500 (treat every non-200 as a failed fetch → backoff); a query without `end` redirects (302) to a normalised URL.
 - **Terms:** non-commercial use; "normal queries allowed, pointless loading not" — one range fetch per refresh at most, for a range the cache lacks.
 - **Resolution:** hourly or 15-minute, chosen in config; interval boundaries aligned to `Europe/Helsinki`.
@@ -146,8 +146,10 @@ Source and entities live in `entry.data`; everything below lives in `entry.optio
 | `additional_periods` | multi-select of period ids (`7d`, `14d`, `30d`, `60d`) | `["30d"]` |
 | `tracking_period` | one of `current_month` or the selected additional periods | `current_month` |
 | `update_trigger` | enum: `realtime` / `1wh` / `10wh` / `100wh` / `1kwh` / `price_period` (lower case, they double as translation keys) | `10wh` |
+| `effective_price` | boolean: show the effective-price sensor (§11.20) | `false` |
+| `base_price` | the contract's base price (perushinta) in c/kWh, 0–100 with 0.01 steps; required when `effective_price` is on | — |
 
-Validation happens in the flow (the entity exists and is numeric, the consumption sensor is an energy sensor, the tracking period is the current month or one of the additional periods). The options flow edits everything except the source and entities; saving it reloads the entry.
+Validation happens in the flow (the entity exists and is numeric, the consumption sensor is an energy sensor, the tracking period is the current month or one of the additional periods, and a base price is given when the effective price is enabled). The options flow edits everything except the source and entities; saving it reloads the entry.
 
 ## 8. Refresh triggers & scheduling
 
@@ -164,7 +166,7 @@ Validation happens in the flow (the entity exists and is numeric, the consumptio
 - Invalid sensor state (`unknown`/`unavailable`/non-numeric) → skipped interval, not a crash (one warning per cause, not per refresh).
 - The running interval is provisional: its row is replaced by the final row at the boundary. Both its price and its count enter the simple average by elapsed share (§11.18), so nothing jumps at the turn or when it closes.
 - Month rollover at 00:00 Helsinki time needs no reset: the current month is recomputed from the day records by month, and the previous month's days are retained as the archive (`previous_month`, `previous_month_effect`, `previous_month_weighted_average_price`, `previous_month_kwh` on the current-month sensors).
-- The current price is read from the price source for the interval being sampled, so the cheap-electricity sensors work right after a restart.
+- The current price is read from the price source for the interval being sampled, so the cheap-electricity binary sensor works right after a restart.
 - Setup raises `ConfigEntryNotReady` until the consumption sensor is an energy sensor; Home Assistant retries with growing intervals.
 - DST: interval boundaries start from HA's local midnight (`Europe/Helsinki` via `zoneinfo`), not UTC arithmetic. Keep row timestamps themselves as **UTC-aware instants**: Python compares the two instants of the fall-back hour as equal when they carry a Helsinki tzinfo, so local-aware datetimes must never be dict keys or equality operands.
 
@@ -179,14 +181,14 @@ Validation happens in the flow (the entity exists and is numeric, the consumptio
 
 1. **Cheap-electricity entity type: `binary_sensor`** (read-only on/off). `switch` rejected — no control semantics needed.
 2. **Consumption: an energy sensor only** (issue #5, 2026-12-04). Auto-detected via `device_class`/unit (`kWh`, `Wh`); the config flow rejects any other sensor, so the only way kWh enters the math is a meter's own readings.
-3. **Naming: English entity ids** (`consumption_effect`, `weighted_average_price`, `cheap_electricity`, `cheap_electricity_ratio`) with Finnish friendly names via translations.
+3. **Naming: English entity ids** (`consumption_effect`, `weighted_average_price`, `cheap_electricity`) with Finnish friendly names via translations.
 4. **Cache: `Store` JSON** in `.storage/` (versioned `TypedDict`). Recorder statistics rejected.
 5. **sahkotin.fi: no API key; tomorrow fetch after 15:00 EET** daily. Replaces api.spot-hinta.fi, which stopped answering every endpoint in December 2026.
 6. **Python/HA floor: HA 2026.12 → Python ≥ 3.14.2.** Drives syntax, `ty` rules, `hassfest` version.
 7. **VAT basis: user-selectable, default VAT-inclusive (25.5 %, the `vat` flag)** so the sensors match the bill by default. Confirmed 2026-12-03.
-8. **Cheap ratio is relative, like the boolean:** `(weighted_avg − price) / abs(weighted_avg)` for any sign of the average, so the two cheap-electricity sensors never contradict each other (the earlier `weighted_avg ≤ 0` rule called any negative price fully cheap even when it sat above a negative average). Confirmed 2026-12-03.
+8. **Cheap electricity is a boolean only** (issue #24, 2026-12-05): the numeric 0–1 ratio sensor is removed outright, with no deprecation period — users who want a ramp build their own template sensor from the binary sensor's `current_price` and `weighted_average` attributes. The boolean keeps the rule confirmed 2026-12-03: `current price < tracking-period weighted average`, which is scale-invariant and correct for either sign of the average (the earlier `weighted_avg ≤ 0` rule called any negative price cheap even when it sat above a negative average).
 9. **Poll interval ≤ price interval:** a slower poll would lose 15-minute intervals, so the config flow rejects it. Confirmed 2026-12-03. **Superseded by §11.15** (the boundary timer no longer loses intervals).
-10. **No backfill:** a fresh install counts from its first refresh; nothing is read from the recorder or statistics. A restart restores the integration's own persisted day sums (§11.11). Confirmed 2026-12-03.
+10. **No backfill:** a fresh install counts from its first refresh; nothing is read from the recorder or statistics. A restart restores the integration's own persisted day sums (§11.11). Confirmed 2026-12-03, and reaffirmed for issue #21 (2026-12-06): a backfill could only ever be truthful at **hourly** resolution, because HA's long-term statistics are hourly while the 5-minute rows die with the recorder purge (default 10 days) and splitting an hour's kWh into quarters would invent data. Hourly spot pricing is itself being phased out in favour of 15-minute market time units, so a feature restricted to hourly rows would be obsolete before it shipped; backfilled values also cannot enter HA long-term statistics (a custom integration may only import with `source == "recorder"` or a `domain:name` id), so the visible gain would be a single state jump at setup. A mid-month install is handled by starting the integration on the 1st or noting the partial month, not by backfilling.
 11. **Daily sums, day-aligned windows:** periods are sums of Helsinki-day records persisted in the `Store`; a window of N days covers today and the N−1 days before it. Confirmed 2026-12-03.
 12. **Previous month as attributes** on the current-month sensors, not as extra sensors. Confirmed 2026-12-03.
 13. **`ConfigEntryNotReady` until the consumption sensor is usable** (an energy sensor). Confirmed 2026-12-03.
@@ -196,3 +198,4 @@ Validation happens in the flow (the entity exists and is numeric, the consumptio
 17. **Price unit is a display option** (maintainer request, 2026-12-04): `price_unit` ∈ `eur` / `cent`, default `eur`; the sensors, the cheap-electricity attributes and the previous-month archive scale together, while the calculation and the persisted day sums stay in €/kWh. `c/kWh` is unknown to the recorder's unit conversion, so switching the unit suppresses long-term statistics until the old ones are deleted (Developer tools → Statistics); the integration's own `Store` is unaffected. The README documents the step.
 18. **The running interval enters the simple average by elapsed time** (maintainer request, 2026-12-04): its full price would otherwise land in `Σ prices / count` the moment the price changes, dropping the effect by `Δprice / count` and then letting it climb back — visible as a sawtooth on the day sensor. `PeriodAggregator.from_row(row, share)` weights the running row's price and count by `share = elapsed / interval`, which is 0 at the turn and 1 when the row closes, so the curve is continuous and matches the final row exactly.
 19. **The sahkotin.fi cache is shared by all entries** (maintainer request, 2026-12-04): one `SahkotinSource` per `(resolution, vat)` pair lives in `hass.data` (`DATA_PRICE_SOURCES`), stored as `.storage/kulutusvaikutus_prices_<resolution>_<vat|novat>`; several instances therefore cost one cache, one prefetch and one backoff stream. The user's price sensor stays per entry, since it reads an entity.
+20. **Effective price is an opt-in contract sensor** (issue #22, 2026-12-06): `effective_price = base price (perushinta) + kulutusvaikutus`, one sensor for the current month only (the billing period). The base price is entered in c/kWh exactly as the contract states it (7.99), stored unchanged in `options`, and divided by 100 only for the €/kWh math; no VAT flag or price source applies to it. The sensor is displayed in `price_unit` like the other price sensors, carries the `base_price` attribute in that unit, and exists only while `effective_price` is on. The base price is a contract term, not part of the kulutusvaikutus definition — `calculation.py` stays untouched, and no other sensor gains the base price. Statistics follow §11.17.

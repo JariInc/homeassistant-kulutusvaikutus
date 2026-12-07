@@ -15,7 +15,9 @@ import probatio
 from .const import (
     ALL_PERIOD_IDS,
     CONF_ADDITIONAL_PERIODS,
+    CONF_BASE_PRICE,
     CONF_CONSUMPTION_ENTITY_ID,
+    CONF_EFFECTIVE_PRICE,
     CONF_PRICE_UNIT,
     CONF_RESOLUTION,
     CONF_SPOT_ENTITY_ID,
@@ -24,6 +26,7 @@ from .const import (
     CONF_UPDATE_TRIGGER,
     CONF_VAT,
     DEFAULT_ADDITIONAL_PERIODS,
+    DEFAULT_EFFECTIVE_PRICE,
     DEFAULT_PRICE_UNIT,
     DEFAULT_RESOLUTION,
     DEFAULT_SPOT_SOURCE,
@@ -47,6 +50,8 @@ _OPTION_KEYS = (
     CONF_ADDITIONAL_PERIODS,
     CONF_TRACKING_PERIOD,
     CONF_UPDATE_TRIGGER,
+    CONF_EFFECTIVE_PRICE,
+    CONF_BASE_PRICE,
 )
 
 
@@ -75,6 +80,8 @@ def _entity_error(hass: HomeAssistant, entity_id: Any) -> str | None:
 
 def _settings_error(user_input: Mapping[str, Any]) -> dict[str, str]:
     """The tracking period must be a configured period and the poll must not be slower than the prices."""
+    if user_input.get(CONF_EFFECTIVE_PRICE) and user_input.get(CONF_BASE_PRICE) is None:
+        return {CONF_BASE_PRICE: "base_price_required"}
     tracking = user_input[CONF_TRACKING_PERIOD]
     if (
         tracking != PERIOD_CURRENT_MONTH
@@ -164,6 +171,26 @@ def _settings_schema(defaults: Mapping[str, Any]) -> probatio.Schema:
                 CONF_UPDATE_TRIGGER,
                 default=defaults.get(CONF_UPDATE_TRIGGER, DEFAULT_UPDATE_TRIGGER),
             ): _select(list(UPDATE_TRIGGERS), CONF_UPDATE_TRIGGER),
+            probatio.Required(
+                CONF_EFFECTIVE_PRICE,
+                default=defaults.get(CONF_EFFECTIVE_PRICE, DEFAULT_EFFECTIVE_PRICE),
+            ): selector.BooleanSelector(),
+            probatio.Optional(
+                CONF_BASE_PRICE,
+                description=(
+                    {"suggested_value": defaults[CONF_BASE_PRICE]}
+                    if defaults.get(CONF_BASE_PRICE) is not None
+                    else None
+                ),
+            ): selector.NumberSelector(
+                selector.NumberSelectorConfig(
+                    min=0,
+                    max=100,
+                    step=0.01,
+                    unit_of_measurement="c/kWh",
+                    mode=selector.NumberSelectorMode.BOX,
+                )
+            ),
         }
     )
 
@@ -203,7 +230,11 @@ class KulutusvaikutusConfigFlow(ConfigFlow, domain=DOMAIN):
                     data={
                         key: user_input[key] for key in _DATA_KEYS if key in user_input
                     },
-                    options={key: user_input[key] for key in _OPTION_KEYS},
+                    options={
+                        key: user_input[key]
+                        for key in _OPTION_KEYS
+                        if key in user_input
+                    },
                 )
         return self.async_show_form(
             step_id="user",

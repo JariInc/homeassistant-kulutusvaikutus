@@ -355,7 +355,6 @@ async def test_tracking_period_drives_the_cheap_sensors(
     assert week_average < 0.12 < month_average
     # the tracking period is the 7-day window, so the latest price is not cheap
     assert data.cheap is False
-    assert data.cheap_ratio == 0.0
 
 
 async def test_previous_month_is_archived_after_a_rollover(
