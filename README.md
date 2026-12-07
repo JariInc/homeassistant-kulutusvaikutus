@@ -73,7 +73,7 @@ Lisäattribuutit:
 
 Laskuesimerkit: [Käyttötapaukset](docs/kayttotapaukset.md) – laitekohtainen osuus ja vertailu pörssisähkösopimukseen.
 
-Valmis kuvaaja: [Plotly-kuvaaja](docs/plotly-kuvaaja.md) – pörssihinta, painotettu keskihinta ja kulutusvaikutus samassa kuvaajassa.
+Valmiit kuvaajat: [Plotly-kuvaajat](docs/plotly-kuvaajat.md) – reaaliaikainen hintakuvaaja ja päivittäiset kustannukset pylväinä.
 
 ## Laskentaperiaatteet
 

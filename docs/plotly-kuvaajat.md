@@ -1,0 +1,146 @@
+# Plotly-kuvaajat
+
+Kaksi valmista kuvaajaa: reaaliaikainen hintakuvaaja ja kuukauden päivittäiset kustannukset. Molemmat käyttävät [Plotly Graph Card](https://github.com/dbuezas/lovelace-plotly-graph-card) -korttia; asenna se HACSin kautta (haku: *Plotly Graph Card*) tai kortin oman ohjeen mukaan.
+
+## Reaaliaikainen kuvaaja (7 vrk)
+
+Pörssihinta (katkoviiva), kulutuspainotettu keskihinta (viiva) ja kulutusvaikutus (alue). Kaikki kolme ovat yksikössä €/kWh (tai `c/kWh`, jos hinnan yksikkö on vaihdettu asetuksista), joten ne mahtuvat samalle akselille.
+
+```yaml
+type: custom:plotly-graph
+hours_to_show: 7d
+refresh_interval: 30
+entities:
+  - entity: binary_sensor.kulutusvaikutus_cheap_electricity
+    attribute: current_price
+    name: Pörssihinta
+    line:
+      color: "#4c8eda"
+      dash: dash
+      width: 1.5
+  - entity: sensor.kulutusvaikutus_weighted_average_price_current_month
+    name: Painotettu keskihinta (kuukausi)
+    line:
+      color: "#e8a33d"
+      width: 2
+  - entity: sensor.kulutusvaikutus_consumption_effect_current_month
+    name: Kulutusvaikutus (kuukausi)
+    fill: tozeroy
+    fillcolor: "rgba(46, 160, 67, 0.25)"
+    line:
+      color: "#2ea043"
+      width: 2
+layout:
+  height: 400
+  yaxis:
+    title:
+      text: €/kWh
+    zeroline: true
+  legend:
+    orientation: h
+  hovermode: x unified
+config:
+  scrollZoom: false
+```
+
+### Mistä sarjat tulevat
+
+| Sarja | Lähde | Huom |
+|---|---|---|
+| Pörssihinta | `binary_sensor.kulutusvaikutus_cheap_electricity` -anturin `current_price`-attribuutti | Sama hinta, jota integraatio käyttää laskennassa, joten se toimii myös `sahkotin.fi`-lähteellä. Jos sinulla on oma pörssihintasensori, korvaa tämä trace sillä: `- entity: sensor.oma_hinta`. |
+| Painotettu keskihinta | `sensor.kulutusvaikutus_weighted_average_price_current_month` | Kuukauden kulutuspainotettu keskihinta, joka päivittyy koko ajan. |
+| Kulutusvaikutus | `sensor.kulutusvaikutus_consumption_effect_current_month` | `fill: tozeroy` näyttää alijäämän nollaviivan alapuolella (säästö) ja ylijäämän yläpuolella (lisäkulu). |
+
+## Päivittäiset kustannukset (30 vrk)
+
+Pylväät näyttävät jokaisen vuorokauden kustannukset euroina: mitä kulutus maksoi pörssisähköllä ja mitä se maksoi omalla kulutusvaikutteisella sopimuksella (perushinta + kulutusvaikutus). Kustannus on `päivän kWh × päivän hinta`, joten kuvaaja tarvitsee oman energiamittarin lisäksi integraation päiväanturit.
+
+```yaml
+type: custom:plotly-graph
+hours_to_show: 30d
+refresh_interval: 300
+entities:
+  # Apusarja: päivän kulutus. Piilotettu omalle akselilleen, jotta kWh ei venytä €-akselia.
+  - entity: sensor.oma_energiamittari
+    name: Kulutus
+    yaxis: y2
+    type: bar
+    statistic: change
+    period: day
+    showlegend: false
+    hoverinfo: skip
+    filters:
+      - store_var: kwh
+  # Pörssisähkön hinta: päivän viimeinen arvo × päivän kWh.
+  - entity: sensor.kulutusvaikutus_weighted_average_price_current_day
+    name: Pörssisähkö
+    yaxis: y
+    type: bar
+    statistic: state
+    period: day
+    marker:
+      color: "#4c8eda"
+    filters:
+      - align_timestamps: kwh
+      - fn: |
+          ({ xs, ys, vars }) => ({
+            xs,
+            ys: ys.map((price, i) => {
+              const kwh = vars.aligned.kwh.ys[i];
+              return price == null || kwh == null ? null : price * kwh;
+            }),
+          })
+  # Oma sopimus: (perushinta + kulutusvaikutus) × päivän kWh.
+  - entity: sensor.kulutusvaikutus_consumption_effect_current_day
+    name: Efektiivinen hinta
+    yaxis: y
+    type: bar
+    statistic: state
+    period: day
+    marker:
+      color: "#e8a33d"
+    filters:
+      - align_timestamps: kwh
+      - fn: |
+          ({ xs, ys, vars }) => {
+            const base = 0.0799; // perushinta €/kWh, esim. 7,99 c/kWh
+            return {
+              xs,
+              ys: ys.map((effect, i) => {
+                const kwh = vars.aligned.kwh.ys[i];
+                return effect == null || kwh == null ? null : kwh * (base + effect);
+              }),
+            };
+          }
+layout:
+  height: 400
+  barmode: group
+  yaxis:
+    title:
+      text: €
+  legend:
+    orientation: h
+  hovermode: x unified
+config:
+  scrollZoom: false
+```
+
+### Miten kuvaaja laskee
+
+- **Kulutus:** `statistic: change, period: day` energiamittarista antaa päivän kWh:n suoraan pitkän aikavälin tilastoista.
+- **Hinnat:** `statistic: state, period: day` poimii päivän *viimeisen* arvon integraation päiväanturista, eli päivän lopullisen painotetun keskihinnan ja kulutusvaikutuksen. Päiväanturit nollautuvat keskiyöllä, joten jokainen pylväs on itsenäinen eikä kuukauden vaihde näy piikkinä.
+- **Yhdistäminen:** ensimmäinen sarja tallentaa päivän kWh:n `store_var`-suodattimella, ja hintasarjat liittävät sen `align_timestamps`-suodattimella omiin päiväryhmiinsä (samat aikaleimat, koska kaikki ovat `period: day` -tilastoja) ja kertovat `fn`-suodattimessa.
+
+### Huomiot
+
+- Korvaa `sensor.oma_energiamittari` integraatiolle annetulla kulutussensorilla ja `0.0799` sopimuksesi perushinnalla (€/kWh).
+- Kuvaaja olettaa hinnan yksiköksi `€/kWh`. Jos asetuksissa on `c/kWh`, jaa tulos sadalla (`price * kwh / 100`) tai vaihda yksikkö hetkeksi.
+- Pitkän aikavälin tilastot säilyvät vuosia, joten 30 päivää riittää hyvin, vaikka `recorder` tyhjentäisi tilahistorian 10 päivän jälkeen. Integraation päiväantureiden tilastot alkavat käyttöönotosta.
+- Jos haluat mieluummin hintakäyrät kuin eurosummat, poista apusarja ja kertolasku – jäljelle jää kaksi `statistic: state` -pylvässarjaa yksikössä €/kWh.
+
+## Yleiset huomiot
+
+- Kuukausianturit ovat juoksevia arvoja ja nollautuvat kuun 1. päivänä, joten kuukauden rajan yli ulottuva kuvaaja näyttää hypyn. Lyhyempi `hours_to_show` (esim. `48h`) tekee muutoksista luettavampia.
+- Attribuutin historia tulee Home Assistantin `recorder`-tietokannasta, jonka oletusarvoinen säilytysaika on 10 päivää – `hours_to_show: 7d` mahtuu siihen. Jos anturi on rajattu tallennuksen ulkopuolelle, katkoviiva jää tyhjäksi – käytä silloin omaa hintasensoria.
+- Hinnan yksikön vaihto (`€/kWh` ↔ `c/kWh`) kertoo kaikki kolme sarjaa sadalla; päivitä myös akselin otsikko.
+- `refresh_interval` on sekunteina. Integraatio päivittää anturit valitun päivityksen liipaisimen mukaan, joten kovin tiheä päivitys ei tuo uutta tietoa.
