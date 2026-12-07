@@ -1,4 +1,4 @@
-# Käyttötapauksia
+# Käyttötapaukset
 
 Kaksi laskuesimerkkiä: yksittäisen laitteen osuus kulutusvaikutuksesta ja kulutusvaikutteisen sopimuksen vertailu pörssisähkösopimukseen.
 
@@ -24,7 +24,7 @@ $$
 \quad (\text{summautuu } 100\,\text{\%:iin})
 $$
 
-**Tarkka tapa ilman uutta koodia:** lisää integraatio **toisen kerran** samalla hintalähteellä, ALV-asetuksella ja hinnan tarkkuudella ja valitse sen kulutussensoriksi laitteen oma energiamittari. Toinen lisäys laskee laitteelle suoraan $E_d$:n ja $W_d$:n; samalla kokoonpanolla lisäykset jakavat yhden hintavälimuistin. Laitenimen takia toisen lisäyksen entiteettitunnukset saavat `_2`-päätteen (nimeä ne tarvittaessa uudelleen kohdassa *Asetukset → Laitteet ja palvelut → Anturit*). Alla oleva esimerkki olettaa hinnan yksiköksi `€/kWh`.
+**Tarkka tapa ilman uutta koodia:** lisää integraatio **toisen kerran** samalla hintalähteellä, ALV-asetuksella ja hinnan tarkkuudella ja valitse sen kulutussensoriksi laitteen oma energiamittari. Toinen lisäys laskee laitteelle suoraan $E_d$:n ja $W_d$:n; samalla kokoonpanolla lisäykset jakavat yhden hintavälimuistin. Saman nimen takia toisen lisäyksen entiteettitunnukset saavat `_2`-päätteen (nimeä ne tarvittaessa uudelleen kohdassa *Asetukset → Laitteet ja palvelut → Anturit*). Alla oleva esimerkki olettaa hinnan yksiköksi `€/kWh`.
 
 ```yaml
 template:
