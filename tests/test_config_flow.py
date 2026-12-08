@@ -108,6 +108,24 @@ async def test_entities_must_exist_and_be_numeric(hass) -> None:
     assert result["errors"] == {CONF_CONSUMPTION_ENTITY_ID: "entity_not_found"}
 
 
+@pytest.mark.parametrize("spot_state", ["nan", "inf"])
+async def test_spot_sensor_must_be_a_finite_number(hass, spot_state) -> None:
+    hass.states.async_set("sensor.meter", "1234.5", ENERGY)
+    hass.states.async_set("sensor.spot", spot_state)
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": config_entries.SOURCE_USER}
+    )
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"],
+        {
+            **USER_INPUT,
+            CONF_SPOT_SOURCE: SPOT_SOURCE_SENSOR,
+            CONF_SPOT_ENTITY_ID: "sensor.spot",
+        },
+    )
+    assert result["errors"] == {CONF_SPOT_ENTITY_ID: "entity_not_numeric"}
+
+
 async def test_tracking_period_must_be_a_configured_period(hass) -> None:
     hass.states.async_set("sensor.meter", "1", ENERGY)
     result = await hass.config_entries.flow.async_init(

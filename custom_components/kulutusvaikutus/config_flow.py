@@ -41,6 +41,7 @@ from .const import (
     UPDATE_TRIGGERS,
 )
 from .coordinator import KulutusvaikutusConfigEntry, energy_scale
+from .prices import numeric_state
 
 _DATA_KEYS = (CONF_SPOT_SOURCE, CONF_SPOT_ENTITY_ID, CONF_CONSUMPTION_ENTITY_ID)
 _OPTION_KEYS = (
@@ -71,9 +72,7 @@ def _entity_error(hass: HomeAssistant, entity_id: Any) -> str | None:
     state = hass.states.get(entity_id)
     if state is None:
         return "entity_not_found"
-    try:
-        float(state.state)
-    except ValueError:
+    if numeric_state(state) is None:
         return "entity_not_numeric"
     return None
 
