@@ -617,7 +617,7 @@ class KulutusvaikutusCoordinator(DataUpdateCoordinator[KulutusvaikutusData]):
             start=datetime.combine(days[0], datetime.min.time(), ZoneInfo(TIME_ZONE))
             if days
             else None,
-            end=max(last) if last else None,
+            end=max(last) + self._interval if last else None,
             kwh=aggregator.sum_kwh,
             intervals=aggregator.intervals,
             simple_average=aggregator.simple_average(),

@@ -102,7 +102,7 @@ async def test_period_sensors_follow_the_finalized_intervals(
         "period_start": datetime.combine(
             T0.date(), datetime.min.time(), HELSINKI
         ).isoformat(),
-        "period_end": (T0 + HOUR).isoformat(),
+        "period_end": (T0 + 2 * HOUR).isoformat(),
         "period_kwh": 1.0,
         "intervals": 2,
         "resolution": "hourly",
