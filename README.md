@@ -30,14 +30,19 @@ Tarkempi hintavertailu ja lisää vaihtoehtoja löytyvät sivulta [sahko.oik.ee]
 
 ## Asennus
 
-Voit asentaa integraation [Home Assistant Marketplacen](https://www.home-assistant.io/integrations/marketplace/) kautta:
+Integraatio asennetaan [Home Assistant Marketplacesta](https://www.home-assistant.io/integrations/marketplace/) omana repositoriona (*custom repository*), koska se ei ole Marketplacen oletusluettelossa.
+
+**Yhdellä napsautuksella:** [Avaa Kulutusvaikutus Marketplacessa](https://my.home-assistant.io/redirect/marketplace_repository/?owner=JariInc&repository=homeassistant-kulutusvaikutus&category=integration)
+
+Tai käsin:
 
 1. Avaa **Asetukset → Marketplace**.
 2. Valitse **Lisää linkistä** (*Add from link*) ja liitä osoitteeksi `https://github.com/JariInc/homeassistant-kulutusvaikutus`. Oman repositorion lisääminen pyytää ensin yhdistämään GitHub-tilin.
-3. Asenna *Kulutusvaikutus* listauksesta (*Install*).
+3. Asenna *Kulutusvaikutus* listauksesta (*Install*). Marketplace asentaa uusimman julkaistun version.
 4. Käynnistä Home Assistant uudelleen, jos Home Assistant pyytää sitä.
+5. Ota integraatio käyttöön: **Asetukset → Laitteet ja palvelut → Lisää integraatio → Kulutusvaikutus**, ja valitse pörssihinnan lähde, kulutussensori sekä jaksot.
 
-Vaatimukset: Home Assistant 2026.12 tai uudempi.
+Vaatimukset: Home Assistant 2026.12 tai uudempi (`hacs.json` asettaa saman vähimmäisversion, joten Marketplace ei tarjoa asennusta vanhemmalle HA:lle).
 
 ## Käyttöönotto
 
