@@ -25,6 +25,9 @@ jobs:
         uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
         with:
           use_oidc: true
+          # Temporary diagnostic: print the CLI's HTTP flow for the upload.
+          verbose: true
+          fail_ci_if_error: true
       - run: uv run pip-audit
       - run: uv run ruff check .
       - run: uv run ruff format --check .
