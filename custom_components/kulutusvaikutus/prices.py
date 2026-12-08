@@ -90,8 +90,9 @@ def _intervals(start: datetime, end: datetime, step: timedelta) -> list[datetime
 class SahkotinSource:
     """sahkotin.fi prices (EUR/MWh in, EUR/kWh out), cached in HA storage.
 
-    Fetches are only made for ranges the cache lacks; after a failure the next attempt
-    waits 30 s, doubling up to 15 min, while cached prices keep being served.
+    Fetches are only made for ranges the cache lacks, and a still-missing interval is
+    asked for at most once per 15 min; after a failure the next attempt waits 30 s,
+    doubling up to 15 min, while cached prices keep being served.
     """
 
     def __init__(
@@ -122,6 +123,8 @@ class SahkotinSource:
         self._loaded = False
         self._failures = 0
         self._retry_at: datetime | None = None
+        # The last lazy fetch that came back empty: (interval, attempted at).
+        self._lazy_attempt: tuple[datetime, datetime] | None = None
         self._rng = rng
         # Concurrent entries share this source: one fetch at a time, one cache write.
         self._lock = asyncio.Lock()
@@ -160,7 +163,20 @@ class SahkotinSource:
         async with self._lock:
             await self._async_load()
             if interval not in self._prices:
-                await self._async_fetch(interval, self._now() + FETCH_AHEAD)
+                now = self._now()
+                if (
+                    self._lazy_attempt is not None
+                    and self._lazy_attempt[0] == interval
+                    and now - self._lazy_attempt[1] < _BACKOFF_CAP
+                ):
+                    _LOGGER.debug(
+                        "sahkotin.fi: no row for %s, not asking again before %s",
+                        interval,
+                        self._lazy_attempt[1] + _BACKOFF_CAP,
+                    )
+                elif await self._async_fetch(interval, now + FETCH_AHEAD):
+                    # sahkotin.fi returns only what exists: an empty 200 is the answer too.
+                    self._lazy_attempt = (interval, now)
             return self._prices.get(interval)
 
     async def _async_request(
@@ -190,11 +206,12 @@ class SahkotinSource:
         }
         self._loaded = True
 
-    async def _async_fetch(self, start: datetime, end: datetime) -> None:
+    async def _async_fetch(self, start: datetime, end: datetime) -> bool:
+        """Fetch a range; `False` when nothing was fetched because of a pending retry or an error."""
         now = self._now()
         if self._retry_at is not None and now < self._retry_at:
             _LOGGER.debug("sahkotin.fi: backing off until %s", self._retry_at)
-            return
+            return False
         try:
             rows = await self._async_request(start, end)
         except (ClientError, TimeoutError, KeyError, TypeError, ValueError) as err:
@@ -205,7 +222,7 @@ class SahkotinSource:
             ) * self._rng(0.8, 1.0)
             self._retry_at = now + delay
             _LOGGER.warning("sahkotin.fi fetch failed (%s); retrying in %s", err, delay)
-            return
+            return False
         for moment, value in rows:
             if moment is not None:
                 self._prices[moment.astimezone(UTC)] = float(value) / 1000
@@ -230,6 +247,7 @@ class SahkotinSource:
                 ]
             }
         )
+        return True
 
 
 class SensorSource:
