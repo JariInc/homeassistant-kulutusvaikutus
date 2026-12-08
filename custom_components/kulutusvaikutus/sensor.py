@@ -69,17 +69,18 @@ def _effective_price(
     return KulutusvaikutusPeriodSensor(
         coordinator,
         PERIOD_CURRENT_MONTH,
-        "effective_price_current_month",
+        _EFFECTIVE_PRICE_KEY,
         lambda result: None if result.effect is None else base_eur + result.effect,
         base_price=base_eur,
     )
 
 
 _SENSOR_KINDS = ("consumption_effect", "weighted_average_price")
-# The periods a user may turn off; the current day and month are always shown.
+_EFFECTIVE_PRICE_KEY = "effective_price_current_month"
+# The keys a user may turn off; the current day and month are always shown.
 _OPTIONAL_KEYS = {
     f"{kind}_{period}" for kind in _SENSOR_KINDS for period in PERIOD_DAYS
-}
+} | {_EFFECTIVE_PRICE_KEY}
 
 
 def _device_info(entry: KulutusvaikutusConfigEntry) -> DeviceInfo:
@@ -170,12 +171,14 @@ async def async_setup_entry(
 def _async_sync_disabled(
     hass: HomeAssistant, entry: KulutusvaikutusConfigEntry, periods: list[str]
 ) -> None:
-    """Disable the sensors of periods the user turned off, and re-enable the ones they turned on.
+    """Disable the sensors of periods and the effective price the user turned off, and re-enable the ones they turned on.
 
     An entity the user disabled stays disabled: only entries this integration disabled are
-    re-enabled, so the period selection never overrides a manual choice.
+    re-enabled, so the selection never overrides a manual choice.
     """
     selected = {f"{kind}_{period}" for kind in _SENSOR_KINDS for period in periods}
+    if _base_price_eur(entry) is not None:
+        selected.add(_EFFECTIVE_PRICE_KEY)
     registry = er.async_get(hass)
     for entity in er.async_entries_for_config_entry(registry, entry.entry_id):
         key = entity.unique_id.removeprefix(f"{entry.entry_id}-")

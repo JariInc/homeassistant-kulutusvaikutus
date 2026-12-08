@@ -14,7 +14,7 @@ Full detail in `ARCHITECTURE.md`. If unsure, prefer the behavior below.
 
 - **Definition:** `kulutusvaikutus = consumption-weighted average spot price − average spot price` per period, in €/kWh, signed as on the bill (negative = credit). Billing period is a full calendar month, resetting on the 1st (Europe/Helsinki).
 - **Sensors (per period):** consumption effect + consumption-weighted average price. Periods: current day and current month (always) plus configurable last 7/14/30/60 days (default additional period: 30).
-- **Cheap electricity:** boolean `true` when current spot price < tracking period's weighted average; numeric 0–1, where 0 = price ≥ weighted average and 1 = price below the weighted average by at least the average's own size (linear in between); the two never disagree.
+- **Cheap electricity:** a boolean only, `true` when the current spot price < the tracking period's weighted average (`ARCHITECTURE.md` §11.8).
 - **Spot price:** either a user-supplied HA sensor (numeric state, €/kWh) or fetched from [sahkotin.fi](https://sahkotin.fi/api) (fetch all available data, cache it, exponential backoff to 15 min, fetch tomorrow after 15:00 EET).
 - **Config options:** spot source (sensor vs. sahkotin.fi), price resolution (1h vs. 15min), price unit (`eur` €/kWh vs. `cent` c/kWh, display only), VAT basis (incl. 25.5 % by default), additional periods, tracking period (one of additional or current month), update trigger (`realtime` / `1wh` / `10wh` / `100wh` / `1kwh` / `price_period`; a price-period turn always refreshes; the running interval shows as a provisional row).
 - **Raspberry Pi:** calculation must be efficient (incremental aggregation, no full re-scan per refresh).

@@ -79,7 +79,7 @@ def _entity_error(hass: HomeAssistant, entity_id: Any) -> str | None:
 
 
 def _settings_error(user_input: Mapping[str, Any]) -> dict[str, str]:
-    """The tracking period must be a configured period and the poll must not be slower than the prices."""
+    """Require the base price of the effective price and a configured tracking period."""
     if user_input.get(CONF_EFFECTIVE_PRICE) and user_input.get(CONF_BASE_PRICE) is None:
         return {CONF_BASE_PRICE: "base_price_required"}
     tracking = user_input[CONF_TRACKING_PERIOD]

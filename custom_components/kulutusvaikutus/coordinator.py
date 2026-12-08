@@ -10,7 +10,7 @@ from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 import logging
 import random
-from typing import TypedDict
+from typing import NotRequired, TypedDict
 from zoneinfo import ZoneInfo
 
 from homeassistant.components.sensor import SensorDeviceClass
@@ -132,7 +132,11 @@ class _StoredDay(TypedDict):
 
 
 class _StoredSums(TypedDict):
+    """The day sums plus the price basis they were summed on; older stores have no basis."""
+
     days: list[_StoredDay]
+    resolution: NotRequired[str]
+    vat: NotRequired[bool]
 
 
 class ConsumptionTracker:
@@ -192,7 +196,7 @@ class ConsumptionTracker:
 
 
 def energy_scale(hass: HomeAssistant, entity_id: str) -> float | None:
-    """Conversion for an energy sensor: kWh per sensor unit (1 for kWh, 0.001 for Wh); None for others."""
+    """Conversion for an energy sensor: kWh per sensor unit (1 for kWh, 0.001 for Wh, 1000 for MWh); None for others."""
     known = er.async_get(hass).async_get(entity_id)
     state = hass.states.get(entity_id)
     attributes = state.attributes if state is not None else {}
@@ -202,8 +206,8 @@ def energy_scale(hass: HomeAssistant, entity_id: str) -> float | None:
     unit = (known.unit_of_measurement if known is not None else None) or attributes.get(
         "unit_of_measurement"
     )
-    if device_class == SensorDeviceClass.ENERGY or unit in ("kWh", "Wh"):
-        return 0.001 if unit == "Wh" else 1.0
+    if device_class == SensorDeviceClass.ENERGY or unit in ("kWh", "Wh", "MWh"):
+        return {"Wh": 0.001, "MWh": 1000.0}.get(str(unit), 1.0)
     return None
 
 
@@ -268,6 +272,19 @@ class KulutusvaikutusCoordinator(DataUpdateCoordinator[KulutusvaikutusData]):
             return
         self._loaded = True
         state = await self._store.async_load()
+        if state is not None and (
+            state.get("resolution", self._resolution.value) != self._resolution.value
+            or state.get("vat", self.entry.options[CONF_VAT])
+            != self.entry.options[CONF_VAT]
+        ):
+            # Rows from another basis cannot be summed: a quarter-hour day counts four
+            # times in the simple average and VAT in/out prices differ.
+            _LOGGER.warning(
+                "Price resolution or VAT basis changed (resolution %s, VAT %s); all stored day sums (current and previous month, monthly history) are discarded",
+                self._resolution.value,
+                self.entry.options[CONF_VAT],
+            )
+            return
         for stored in (state or {}).get("days", []):
             self._days[date.fromisoformat(stored["day"])] = DaySums(
                 PeriodAggregator(
@@ -424,9 +441,30 @@ class KulutusvaikutusCoordinator(DataUpdateCoordinator[KulutusvaikutusData]):
         self, first: datetime, end: datetime, now: datetime
     ) -> None:
         """Fold one row per interval in [first, end); a row without a price or a reading is skipped."""
+        count = (end - first) // self._interval
+        if end - first > timedelta(days=1):
+            # A clock step (a Pi without an RTC) must not loop thousands of price lookups.
+            self._warn_once(
+                "catchup",
+                "Skipping the %s intervals from %s to %s; the gap is longer than a day",
+                count,
+                first,
+                end,
+            )
+            self._consumption.begin()
+            return
+        kwh = self._consumption.take()
+        if kwh is not None and count > 1:
+            self._warn_once(
+                "split",
+                "Splitting %.3f kWh over the %s intervals from %s to %s; assumes even power",
+                kwh,
+                count,
+                first,
+                end,
+            )
         interval = first
         while interval < end:
-            kwh = self._consumption.take()
             price = await self._source.async_price(interval)
             if kwh is None:
                 self._warn_once(
@@ -439,9 +477,9 @@ class KulutusvaikutusCoordinator(DataUpdateCoordinator[KulutusvaikutusData]):
                     "price", "No spot price for %s; interval skipped", interval
                 )
             else:
-                self._fold(PriceRow(interval, price, kwh))
+                self._fold(PriceRow(interval, price, kwh / count))
             interval += self._interval
-            self._consumption.begin()
+        self._consumption.begin()
 
     def _fold(self, row: PriceRow) -> None:
         day = day_key(row.timestamp)
@@ -473,6 +511,8 @@ class KulutusvaikutusCoordinator(DataUpdateCoordinator[KulutusvaikutusData]):
 
     def _state(self) -> _StoredSums:
         return {
+            "resolution": self._resolution.value,
+            "vat": self.entry.options[CONF_VAT],
             "days": [
                 {
                     "day": day.isoformat(),
@@ -483,7 +523,7 @@ class KulutusvaikutusCoordinator(DataUpdateCoordinator[KulutusvaikutusData]):
                     "last": sums.last.isoformat() if sums.last is not None else None,
                 }
                 for day, sums in sorted(self._days.items())
-            ]
+            ],
         }
 
     def _results(self, now: datetime, price_now: float | None) -> KulutusvaikutusData:

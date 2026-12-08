@@ -154,6 +154,55 @@ async def test_backoff_doubles_up_to_fifteen_minutes(
     ]
 
 
+async def test_a_missing_interval_is_not_refetched_within_fifteen_minutes(
+    hass, mock_entry, aioclient_mock
+) -> None:
+    """An empty 200 is an answer: the same interval is asked for once per 15 min, not per refresh."""
+    clock = [T0]
+    aioclient_mock.get(SAHKOTIN_URL, json={"prices": []})
+    source = make_source(hass, mock_entry, clock)
+
+    for _ in range(5):
+        assert await source.async_price(T0) is None
+        clock[0] += timedelta(minutes=2)
+    assert len(requests(aioclient_mock)) == 1
+
+    clock[0] += timedelta(minutes=15)
+    assert await source.async_price(T0) is None
+    assert len(requests(aioclient_mock)) == 2
+
+
+async def test_a_new_interval_after_the_price_turn_gets_its_own_fetch(
+    hass, mock_entry, aioclient_mock
+) -> None:
+    """The throttle remembers one interval: the next hour is fetched straight away."""
+    clock = [T0]
+    aioclient_mock.get(SAHKOTIN_URL, json={"prices": []})
+    source = make_source(hass, mock_entry, clock)
+
+    assert await source.async_price(T0) is None
+    clock[0] += HOUR
+    assert await source.async_price(T0 + HOUR) is None
+
+    assert [params["start"] for params in requests(aioclient_mock)] == [
+        "2026-09-01T10:00:00.000Z",
+        "2026-09-01T11:00:00.000Z",
+    ]
+
+
+async def test_prefetch_is_not_throttled_by_a_lazy_attempt(
+    hass, mock_entry, aioclient_mock
+) -> None:
+    """The daily fetch must run even right after a lazy fetch came back empty."""
+    aioclient_mock.get(SAHKOTIN_URL, json={"prices": []})
+    source = make_source(hass, mock_entry, [T0])
+
+    assert await source.async_price(T0) is None
+    await source.async_prefetch(T0)
+
+    assert len(requests(aioclient_mock)) == 2
+
+
 async def test_rows_with_an_unparseable_date_are_ignored(
     hass, mock_entry, aioclient_mock
 ) -> None:

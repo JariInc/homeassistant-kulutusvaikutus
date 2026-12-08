@@ -61,6 +61,7 @@ class FakeSource:
 METER_KINDS = {
     "energy": {"unit_of_measurement": "kWh", "device_class": "energy"},
     "watt_hours": {"unit_of_measurement": "Wh", "device_class": "energy"},
+    "megawatt_hours": {"unit_of_measurement": "MWh", "device_class": "energy"},
     "other": {"unit_of_measurement": "apples"},
 }
 
@@ -208,6 +209,19 @@ async def test_a_watt_hour_meter_is_read_in_kwh(hass, mock_entry, monkeypatch) -
     assert coordinator.data.periods[PERIOD_CURRENT_MONTH].kwh == pytest.approx(0.5)
 
 
+async def test_a_megawatt_hour_meter_is_read_in_kwh(
+    hass, mock_entry, monkeypatch
+) -> None:
+    coordinator = make_coordinator(
+        hass, mock_entry, monkeypatch, meter="megawatt_hours"
+    )
+
+    await poll(coordinator, monkeypatch, T0 + timedelta(minutes=1), 1)
+    await poll(coordinator, monkeypatch, T0 + HOUR + timedelta(minutes=1), 1.0005)
+
+    assert coordinator.data.periods[PERIOD_CURRENT_MONTH].kwh == pytest.approx(0.5)
+
+
 async def test_meter_reset_counts_from_zero(hass, mock_entry, monkeypatch) -> None:
     coordinator = make_coordinator(hass, mock_entry, monkeypatch)
 
@@ -220,7 +234,10 @@ async def test_meter_reset_counts_from_zero(hass, mock_entry, monkeypatch) -> No
 async def test_late_poll_finalizes_every_interval_that_ended(
     hass, mock_entry, monkeypatch
 ) -> None:
-    coordinator = make_coordinator(hass, mock_entry, monkeypatch)
+    source = FakeSource(
+        {T0: 0.05, T0 + HOUR: 0.5, T0 + 2 * HOUR: 0.5, T0 + 3 * HOUR: 0.5}
+    )
+    coordinator = make_coordinator(hass, mock_entry, monkeypatch, source=source)
 
     await poll(coordinator, monkeypatch, T0 + timedelta(minutes=1), 0)
     await poll(
@@ -231,6 +248,37 @@ async def test_late_poll_finalizes_every_interval_that_ended(
     assert month.intervals == 4  # three closed intervals plus the running one
     assert month.kwh == 7.0
     assert month.end == T0 + 2 * HOUR  # the last closed interval
+    # The 7 kWh is split evenly, so the two expensive hours weigh in too: 0.05 alone would mean
+    # the whole delta landed in the first interval.
+    assert month.weighted_average == pytest.approx(0.35)
+
+
+async def test_a_late_poll_over_several_intervals_is_reported_once(
+    hass, mock_entry, monkeypatch, caplog
+) -> None:
+    coordinator = make_coordinator(hass, mock_entry, monkeypatch)
+
+    await poll(coordinator, monkeypatch, T0 + timedelta(minutes=1), 0)
+    await poll(coordinator, monkeypatch, T0 + HOUR + timedelta(minutes=1), 2)
+    assert "assumes even power" not in caplog.text  # one interval, nothing to split
+
+    await poll(coordinator, monkeypatch, T0 + 3 * HOUR + timedelta(minutes=2), 6)
+    assert caplog.text.count("assumes even power") == 1
+
+
+async def test_a_gap_longer_than_a_day_folds_nothing(
+    hass, mock_entry, monkeypatch, caplog
+) -> None:
+    """A clock jump would otherwise walk thousands of intervals and price lookups."""
+    coordinator = make_coordinator(hass, mock_entry, monkeypatch)
+
+    await poll(coordinator, monkeypatch, T0 + timedelta(minutes=1), 100)
+    await poll(coordinator, monkeypatch, T0 + 48 * HOUR + timedelta(minutes=1), 150)
+
+    month = coordinator.data.periods[PERIOD_CURRENT_MONTH]
+    assert month.intervals == 1  # only the running interval, no backfill
+    assert month.kwh == 0.0
+    assert caplog.text.count("the gap is longer than a day") == 1
 
 
 async def test_unsupported_consumption_sensor_is_skipped_with_one_warning(
@@ -261,7 +309,7 @@ async def test_quarter_hour_resolution_shortens_the_interval(
     assert (
         coordinator.data.periods[PERIOD_CURRENT_MONTH].intervals == 5
     )  # T0, +15, +30, +45 minutes closed, and the running one
-    assert coordinator.data.periods[PERIOD_CURRENT_MONTH].kwh == 2.0
+    assert coordinator.data.periods[PERIOD_CURRENT_MONTH].kwh == pytest.approx(2.0)
 
 
 async def test_month_rollover_resets_the_current_month(
@@ -414,12 +462,17 @@ async def test_days_older_than_the_monthly_history_are_forgotten(
         hass, mock_entry, monkeypatch, **{CONF_ADDITIONAL_PERIODS: ["60d"]}
     )
     first = datetime(2025, 9, 1, 10, tzinfo=UTC)
-    for day in range(0, 500, 30):  # every month, September 2025 to November 2026
+    for day in range(0, 481, 30):  # every month, September 2025 to December 2026
         await poll(coordinator, monkeypatch, first + timedelta(days=day), day)
+        await poll(
+            coordinator, monkeypatch, first + timedelta(days=day, hours=1), day + 1
+        )  # a gap longer than a day folds nothing, so each step needs its own interval
 
     today = (first + timedelta(days=480)).date()  # 2026-12-25
     kept = sorted(coordinator._days)
-    assert kept[0] == date(2025, 12, 1)  # twelve months before December 2026
+    assert kept[0] == date(
+        2025, 12, 30
+    )  # the oldest day polled inside the twelve months
     assert kept[-1] == today
     assert [month.period for month in coordinator.data.months][0] == "2025-12"
 
@@ -629,6 +682,91 @@ async def test_restart_restores_the_period_sums(hass, mock_entry, monkeypatch) -
     assert after.kwh == 4.0  # the new interval adds on top of the restored sums
     assert after.start == datetime(2026, 9, 1, tzinfo=HELSINKI)
     assert after.end == T0 + 2 * HOUR  # the last finalized interval's start
+
+
+async def test_the_price_basis_survives_a_restart(
+    hass, mock_entry, monkeypatch
+) -> None:
+    """A store summed on the entry's own basis is restored unchanged."""
+    coordinator = make_coordinator(hass, mock_entry, monkeypatch)
+    await poll(coordinator, monkeypatch, T0 + timedelta(minutes=1), 0)
+    await poll(coordinator, monkeypatch, T0 + HOUR + timedelta(minutes=1), 2)
+
+    assert coordinator._state()["resolution"] == "hourly"
+    assert coordinator._state()["vat"] is True
+    await coordinator.async_flush()
+
+    restarted = make_coordinator(hass, mock_entry, monkeypatch)
+    await restarted.async_load()
+
+    assert restarted._days.keys() == coordinator._days.keys()
+
+
+async def test_a_changed_vat_basis_starts_the_sums_over(
+    hass, mock_entry, monkeypatch, caplog
+) -> None:
+    """VAT-inclusive and ex-VAT rows cannot be summed, so the days are dropped with one warning."""
+    caplog.set_level(logging.WARNING, logger=LOGGER)
+    coordinator = make_coordinator(hass, mock_entry, monkeypatch)
+    await poll(coordinator, monkeypatch, T0 + timedelta(minutes=1), 0)
+    await poll(coordinator, monkeypatch, T0 + HOUR + timedelta(minutes=1), 2)
+    await coordinator.async_flush()
+
+    restarted = make_coordinator(hass, mock_entry, monkeypatch, **{CONF_VAT: False})
+    await restarted.async_load()
+
+    assert restarted._days == {}
+    warnings = [record for record in caplog.records if record.name == LOGGER]
+    assert len(warnings) == 1  # one warning per load, not per day
+    assert warnings[0].levelno == logging.WARNING
+
+
+async def test_a_changed_resolution_starts_the_sums_over(
+    hass, mock_entry, monkeypatch, caplog
+) -> None:
+    """A quarter-hour day counts four times in the simple average, so the hourly days are dropped."""
+    caplog.set_level(logging.WARNING, logger=LOGGER)
+    coordinator = make_coordinator(hass, mock_entry, monkeypatch)
+    await poll(coordinator, monkeypatch, T0 + timedelta(minutes=1), 0)
+    await poll(coordinator, monkeypatch, T0 + HOUR + timedelta(minutes=1), 2)
+    await coordinator.async_flush()
+
+    restarted = make_coordinator(
+        hass, mock_entry, monkeypatch, **{CONF_RESOLUTION: "15min"}
+    )
+    await restarted.async_load()
+
+    assert restarted._days == {}
+    warnings = [record for record in caplog.records if record.name == LOGGER]
+    assert len(warnings) == 1  # one warning per load, not per day
+    assert warnings[0].levelno == logging.WARNING
+
+
+async def test_a_store_without_a_price_basis_keeps_its_days(
+    hass, mock_entry, monkeypatch, caplog
+) -> None:
+    """A store written before the basis was recorded has no such keys and is loaded as it is."""
+    caplog.set_level(logging.WARNING, logger=LOGGER)
+    coordinator = make_coordinator(hass, mock_entry, monkeypatch)
+    await coordinator._store.async_save(
+        {
+            "days": [
+                {
+                    "day": "2026-09-01",
+                    "sum_price": 0.1,
+                    "sum_price_kwh": 0.2,
+                    "sum_kwh": 2.0,
+                    "count": 1,
+                    "last": T0.isoformat(),
+                }
+            ]
+        }
+    )
+
+    await coordinator.async_load()
+
+    assert [sums.aggregator.count for sums in coordinator._days.values()] == [1]
+    assert not caplog.records
 
 
 async def test_setup_logs_what_it_detected(
