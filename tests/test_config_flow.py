@@ -174,6 +174,23 @@ async def test_consumption_sensor_must_be_an_energy_sensor(hass) -> None:
     assert result["errors"] == {CONF_CONSUMPTION_ENTITY_ID: "consumption_not_energy"}
 
 
+async def test_an_energy_sensor_in_another_unit_is_refused(hass) -> None:
+    """An energy sensor in GJ is not kWh: its readings would be off by a factor of 278."""
+    hass.states.async_set(
+        "sensor.meter", "1", {"unit_of_measurement": "GJ", "device_class": "energy"}
+    )
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": config_entries.SOURCE_USER}
+    )
+
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], USER_INPUT
+    )
+
+    assert result["type"] is FlowResultType.FORM
+    assert result["errors"] == {CONF_CONSUMPTION_ENTITY_ID: "consumption_not_energy"}
+
+
 async def test_a_watt_hour_meter_is_accepted(hass) -> None:
     hass.states.async_set(
         "sensor.meter", "1000", {"unit_of_measurement": "Wh", "device_class": "energy"}
