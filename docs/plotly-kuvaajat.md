@@ -1,6 +1,6 @@
 # Plotly-kuvaajat
 
-Kaksi valmista kuvaajaa: reaaliaikainen hintakuvaaja ja kuukauden päivittäiset kustannukset. Molemmat käyttävät [Plotly Graph Card](https://github.com/dbuezas/lovelace-plotly-graph-card) -korttia; asenna se HACSin kautta (haku: *Plotly Graph Card*) tai kortin oman ohjeen mukaan.
+Kaksi valmista kuvaajaa: reaaliaikainen hintakuvaaja ja kuukauden päivittäiset kustannukset. Molemmat käyttävät [Plotly Graph Card](https://github.com/dbuezas/lovelace-plotly-graph-card) -korttia; asenna se Home Assistant Marketplacesta (haku: *Plotly Graph Card*) tai kortin oman ohjeen mukaan.
 
 ## Reaaliaikainen kuvaaja (7 vrk)
 
