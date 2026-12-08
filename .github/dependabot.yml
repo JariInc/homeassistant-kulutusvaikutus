@@ -18,8 +18,9 @@ updates:
       tooling:
         patterns: ["ruff", "ty", "pip-audit"]
 
-  # Actions pinned to a tag are bumped to newer tags; a branch reference such as
-  # home-assistant/actions/hassfest@master is left alone by design.
+  # Actions are pinned to commit SHAs and bumped by this ecosystem (the trailing comment
+  # keeps the readable tag). home-assistant/actions/hassfest has no releases, so its SHA
+  # is updated by hand.
   - package-ecosystem: "github-actions"
     directory: "/"
     schedule:
