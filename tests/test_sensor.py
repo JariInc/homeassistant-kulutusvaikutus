@@ -388,6 +388,78 @@ async def test_effective_price_follows_the_price_unit(
     assert state.attributes[ATTR_UNIT_OF_MEASUREMENT] == "c/kWh"
 
 
+def _registry_entry(hass, entity_id: str) -> er.RegistryEntry:
+    """The entity's registry entry, fetched afresh so it shows the latest disabled_by."""
+    entity = er.async_get(hass).async_get(entity_id)
+    assert entity is not None
+    return entity
+
+
+async def test_the_effective_price_is_disabled_with_the_option(
+    hass, mock_entry, aioclient_mock
+) -> None:
+    """Turning the opt-in off disables the sensor in the registry instead of leaving it unavailable."""
+    await setup_entry(hass, mock_entry, aioclient_mock)
+    registry = er.async_get(hass)
+    unique_id = f"{mock_entry.entry_id}-effective_price_current_month"
+
+    hass.config_entries.async_update_entry(
+        mock_entry,
+        options={**MOCK_OPTIONS, CONF_EFFECTIVE_PRICE: True, CONF_BASE_PRICE: 7.99},
+    )
+    await hass.async_block_till_done()
+    entity_id = registry.async_get_entity_id("sensor", DOMAIN, unique_id)
+    assert entity_id is not None
+    assert _registry_entry(hass, entity_id).disabled_by is None
+
+    hass.config_entries.async_update_entry(
+        mock_entry, options={**MOCK_OPTIONS, CONF_BASE_PRICE: 7.99}
+    )
+    await hass.async_block_till_done()
+    assert (
+        _registry_entry(hass, entity_id).disabled_by
+        is er.RegistryEntryDisabler.INTEGRATION
+    )
+
+    hass.config_entries.async_update_entry(
+        mock_entry,
+        options={**MOCK_OPTIONS, CONF_EFFECTIVE_PRICE: True, CONF_BASE_PRICE: 7.99},
+    )
+    await hass.async_block_till_done()
+    assert _registry_entry(hass, entity_id).disabled_by is None
+    assert hass.states.get(entity_id).state != "unavailable"
+
+
+async def test_an_effective_price_disabled_by_the_user_stays_disabled(
+    hass, mock_entry, aioclient_mock
+) -> None:
+    """The option never overrides a choice the user made in the registry UI."""
+    await setup_entry(hass, mock_entry, aioclient_mock)
+    enabled = {
+        **MOCK_OPTIONS,
+        CONF_EFFECTIVE_PRICE: True,
+        CONF_BASE_PRICE: 7.99,
+    }
+    hass.config_entries.async_update_entry(mock_entry, options=enabled)
+    await hass.async_block_till_done()
+    registry = er.async_get(hass)
+    entity_id = registry.async_get_entity_id(
+        "sensor", DOMAIN, f"{mock_entry.entry_id}-effective_price_current_month"
+    )
+    assert entity_id is not None
+    registry.async_update_entity(entity_id, disabled_by=er.RegistryEntryDisabler.USER)
+
+    hass.config_entries.async_update_entry(
+        mock_entry, options={**MOCK_OPTIONS, CONF_BASE_PRICE: 7.99}
+    )
+    await hass.async_block_till_done()  # the option is off, the entity stays the user's
+
+    hass.config_entries.async_update_entry(mock_entry, options=enabled)
+    await hass.async_block_till_done()  # on again, still the user's choice
+
+    assert _registry_entry(hass, entity_id).disabled_by is er.RegistryEntryDisabler.USER
+
+
 async def test_effective_price_without_a_base_price_is_not_created(
     hass, mock_entry, aioclient_mock
 ) -> None:
