@@ -196,7 +196,7 @@ class ConsumptionTracker:
 
 
 def energy_scale(hass: HomeAssistant, entity_id: str) -> float | None:
-    """Conversion for an energy sensor: kWh per sensor unit (1 for kWh, 0.001 for Wh, 1000 for MWh); None for others."""
+    """Conversion for an energy sensor: kWh per sensor unit (1 for kWh, 0.001 for Wh, 1000 for MWh); None for other units."""
     known = er.async_get(hass).async_get(entity_id)
     state = hass.states.get(entity_id)
     attributes = state.attributes if state is not None else {}
@@ -207,7 +207,7 @@ def energy_scale(hass: HomeAssistant, entity_id: str) -> float | None:
         "unit_of_measurement"
     )
     if device_class == SensorDeviceClass.ENERGY or unit in ("kWh", "Wh", "MWh"):
-        return {"Wh": 0.001, "MWh": 1000.0}.get(str(unit), 1.0)
+        return {"kWh": 1.0, "Wh": 0.001, "MWh": 1000.0}.get(str(unit))
     return None
 
 
