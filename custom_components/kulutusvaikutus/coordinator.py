@@ -59,6 +59,8 @@ _SUMS_STORE_VERSION = 1
 _ARCHIVE_MONTHS = 12
 # A realtime meter may fire several times a second; one refresh per second is plenty.
 _MIN_REFRESH_GAP = timedelta(seconds=1)
+# Coalesces the folds of a catch-up burst into one write of the whole sums file.
+_SAVE_DELAY_SECONDS = 15
 
 
 def _months_ago(today: date, months: int) -> date:
@@ -493,7 +495,7 @@ class KulutusvaikutusCoordinator(DataUpdateCoordinator[KulutusvaikutusData]):
             "Folded %s: %.4f EUR/kWh, %.3f kWh", row.timestamp, row.price, row.kwh
         )
         self._retire(day)
-        self._store.async_delay_save(self._state)
+        self._store.async_delay_save(self._state, _SAVE_DELAY_SECONDS)
 
     def _retire(self, today: date) -> None:
         """Forget days that neither the longest window nor the previous-month archive needs."""
