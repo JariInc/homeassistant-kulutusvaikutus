@@ -3,6 +3,8 @@
 ![Coverage: 100 %](https://img.shields.io/badge/coverage-100%25-brightgreen)
 ![Python 3.14+](https://img.shields.io/badge/python-3.14%2B-blue)
 ![Home Assistant 2026.12+](https://img.shields.io/badge/Home%20Assistant-2026.12%2B-blue)
+![License: MIT](https://img.shields.io/github/license/JariInc/homeassistant-kulutusvaikutus)
+![Downloads](https://img.shields.io/github/downloads/JariInc/homeassistant-kulutusvaikutus/total)
 
 **English summary.** Home Assistant custom integration that calculates the Finnish electricity-contract *kulutusvaikutus* in real time and exposes it as sensors. The rest of this document is in Finnish.
 
