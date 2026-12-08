@@ -105,7 +105,7 @@ Attributes: period start/end, kWh and intervals of the period, resolution, VAT b
 
 No backfill: the billing month counts from the first refresh after setup or restart (§11.10).
 
-Bookkeeping: every row is folded into the running sums of its Helsinki calendar day (`DaySums`); the current day is today's record, the current month is the sum of this month's days and a window of N days is the sum of today's and the previous N−1 days (day-aligned, §11.11). The day records are persisted to `Store` (≤ ~400 records, the 12-month history; 15 s delayed save, flushed on unload) and rehydrated on restart, so a restart resumes with the same figures. Days are kept while the current month, the previous month (archived as `previous_month_*` attributes) or the longest window needs them; nothing is recomputed from the recorder. §11.10 still holds: a *fresh* install counts from its first refresh.
+Bookkeeping: every row is folded into the running sums of its Helsinki calendar day (`DaySums`); the current day is today's record, the current month is the sum of this month's days and a window of N days is the sum of today's and the previous N−1 days (day-aligned, §11.11). The day records are persisted to `Store` (≤ ~400 records, the 12-month history; 15 s delayed save, flushed on unload) and rehydrated on restart, so a restart resumes with the same figures. Day records are kept for twelve months, so the monthly history can sum the finished months (§11.21); nothing is recomputed from the recorder. §11.10 still holds: a *fresh* install counts from its first refresh.
 
 ## 6. Spot prices: sahkotin.fi, cache & backoff
 
