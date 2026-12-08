@@ -23,8 +23,19 @@ from tests.test_coordinator import HOUR, FakeSource, poll, set_meter
 
 HELSINKI = ZoneInfo("Europe/Helsinki")
 
+
+def anchor(now: datetime) -> datetime:
+    """A recent whole hour of the current Helsinki month, as a UTC instant."""
+    # A run just after midnight on the 1st would step into the previous month; 04:00 local keeps
+    # the UTC and Helsinki dates equal too, which the period_start assertions rely on.
+    local = now.astimezone(HELSINKI)
+    month_start = local.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+    recent = (local - timedelta(hours=3)).replace(minute=0, second=0, microsecond=0)
+    return max(recent, month_start + timedelta(hours=4)).astimezone(UTC)
+
+
 # Recent whole hours: the client trims prices older than 60 days.
-T0 = dt_util.utcnow().replace(minute=0, second=0, microsecond=0) - timedelta(hours=3)
+T0 = anchor(dt_util.utcnow())
 PRICES = [  # EUR/MWh: 0.10 then 0.50 EUR/kWh
     {
         "date": T0.isoformat(timespec="milliseconds").replace("+00:00", "Z"),
@@ -53,6 +64,17 @@ async def setup_entry(
     }
     assert len(ids) == 9 + bool(mock_entry.options.get(CONF_EFFECTIVE_PRICE))
     return mock_entry.runtime_data.coordinator, ids
+
+
+def test_the_anchor_stays_inside_the_current_month() -> None:
+    """A suite start just past midnight on the 1st may not anchor the rows in the previous month."""
+    after_midnight = anchor(datetime(2026, 12, 1, 0, 30, tzinfo=HELSINKI))
+    mid_month = anchor(datetime(2026, 12, 15, 12, tzinfo=UTC))
+
+    assert after_midnight == datetime(2026, 12, 1, 2, tzinfo=UTC)
+    assert after_midnight.astimezone(HELSINKI).month == 12
+    assert mid_month == datetime(2026, 12, 15, 9, tzinfo=UTC)  # three hours back
+    assert mid_month.date() == mid_month.astimezone(HELSINKI).date()
 
 
 async def test_sensors_stay_unknown_until_an_interval_was_finalized(
