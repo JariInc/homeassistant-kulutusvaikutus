@@ -10,7 +10,7 @@ from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 import logging
 import random
-from typing import TypedDict
+from typing import NotRequired, TypedDict
 from zoneinfo import ZoneInfo
 
 from homeassistant.components.sensor import SensorDeviceClass
@@ -132,7 +132,11 @@ class _StoredDay(TypedDict):
 
 
 class _StoredSums(TypedDict):
+    """The day sums plus the price basis they were summed on; older stores have no basis."""
+
     days: list[_StoredDay]
+    resolution: NotRequired[str]
+    vat: NotRequired[bool]
 
 
 class ConsumptionTracker:
@@ -268,6 +272,19 @@ class KulutusvaikutusCoordinator(DataUpdateCoordinator[KulutusvaikutusData]):
             return
         self._loaded = True
         state = await self._store.async_load()
+        if state is not None and (
+            state.get("resolution", self._resolution.value) != self._resolution.value
+            or state.get("vat", self.entry.options[CONF_VAT])
+            != self.entry.options[CONF_VAT]
+        ):
+            # Rows from another basis cannot be summed: a quarter-hour day counts four
+            # times in the simple average and VAT in/out prices differ.
+            _LOGGER.warning(
+                "Price resolution or VAT basis changed (resolution %s, VAT %s); the stored day sums are discarded and the current month starts over",
+                self._resolution.value,
+                self.entry.options[CONF_VAT],
+            )
+            return
         for stored in (state or {}).get("days", []):
             self._days[date.fromisoformat(stored["day"])] = DaySums(
                 PeriodAggregator(
@@ -473,6 +490,8 @@ class KulutusvaikutusCoordinator(DataUpdateCoordinator[KulutusvaikutusData]):
 
     def _state(self) -> _StoredSums:
         return {
+            "resolution": self._resolution.value,
+            "vat": self.entry.options[CONF_VAT],
             "days": [
                 {
                     "day": day.isoformat(),
@@ -483,7 +502,7 @@ class KulutusvaikutusCoordinator(DataUpdateCoordinator[KulutusvaikutusData]):
                     "last": sums.last.isoformat() if sums.last is not None else None,
                 }
                 for day, sums in sorted(self._days.items())
-            ]
+            ],
         }
 
     def _results(self, now: datetime, price_now: float | None) -> KulutusvaikutusData:
