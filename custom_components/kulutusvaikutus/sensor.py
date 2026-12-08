@@ -106,6 +106,26 @@ def previous_month_attributes(
     }
 
 
+def monthly_attributes(
+    months: list[PeriodResult], prices: _PriceUnit
+) -> list[dict[str, Any]]:
+    """The finished months as rows the dashboard can chart: month, kWh, prices and effect."""
+    return [
+        {
+            "month": result.period,
+            "kwh": result.kwh,
+            "effect": None if result.effect is None else result.effect * prices.factor,
+            "weighted_average": None
+            if result.weighted_average is None
+            else result.weighted_average * prices.factor,
+            "simple_average": None
+            if result.simple_average is None
+            else result.simple_average * prices.factor,
+        }
+        for result in months
+    ]
+
+
 def _common_attributes(data: KulutusvaikutusData, prices: _PriceUnit) -> dict[str, Any]:
     return {
         "resolution": data.resolution.value,
@@ -228,5 +248,8 @@ class KulutusvaikutusPeriodSensor(
                 previous_month_attributes(
                     self.coordinator.data.previous_month, self._prices
                 )
+            )
+            attributes["monthly"] = monthly_attributes(
+                self.coordinator.data.months, self._prices
             )
         return attributes

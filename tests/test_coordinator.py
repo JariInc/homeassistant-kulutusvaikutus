@@ -384,6 +384,63 @@ async def test_previous_month_is_archived_after_a_rollover(
     assert previous.start == datetime(2026, 9, 30, tzinfo=HELSINKI)
 
 
+async def test_the_monthly_history_lists_the_finished_months(
+    hass, mock_entry, monkeypatch
+) -> None:
+    """The archive rows are the finished calendar months, oldest first, in the price unit's own numbers."""
+    coordinator = make_coordinator(hass, mock_entry, monkeypatch)
+    september = T0 + timedelta(days=2)  # 2026-09-03, 12:00 Helsinki
+    october = datetime(2026, 10, 5, 8, tzinfo=UTC)
+
+    await poll(coordinator, monkeypatch, september + timedelta(minutes=1), 0)
+    await poll(coordinator, monkeypatch, september + HOUR + timedelta(minutes=1), 2)
+    await poll(coordinator, monkeypatch, october + timedelta(minutes=1), 2)
+    await poll(coordinator, monkeypatch, october + HOUR + timedelta(minutes=1), 5)
+    # November is the current month, so the two finished ones show up.
+    await poll(coordinator, monkeypatch, datetime(2026, 11, 2, 8, 1, tzinfo=UTC), 5)
+
+    months = coordinator.data.months
+    assert [month.period for month in months] == ["2026-09", "2026-10"]
+    assert [month.kwh for month in months] == pytest.approx([2.0, 3.0])
+    assert months[0].start == datetime(2026, 9, 3, tzinfo=HELSINKI)
+    assert months[0].weighted_average == pytest.approx(PRICE)
+
+
+async def test_days_older_than_the_monthly_history_are_forgotten(
+    hass, mock_entry, monkeypatch
+) -> None:
+    """Twelve months before today is the oldest day kept; older ones are dropped even inside the 60-day window."""
+    coordinator = make_coordinator(
+        hass, mock_entry, monkeypatch, **{CONF_ADDITIONAL_PERIODS: ["60d"]}
+    )
+    first = datetime(2025, 9, 1, 10, tzinfo=UTC)
+    for day in range(0, 500, 30):  # every month, September 2025 to November 2026
+        await poll(coordinator, monkeypatch, first + timedelta(days=day), day)
+
+    today = (first + timedelta(days=480)).date()  # 2026-12-25
+    kept = sorted(coordinator._days)
+    assert kept[0] == date(2025, 12, 1)  # twelve months before December 2026
+    assert kept[-1] == today
+    assert [month.period for month in coordinator.data.months][0] == "2025-12"
+
+
+async def test_the_monthly_history_survives_a_restart(
+    hass, mock_entry, monkeypatch
+) -> None:
+    coordinator = make_coordinator(hass, mock_entry, monkeypatch)
+    await poll(coordinator, monkeypatch, T0 + timedelta(minutes=1), 0)
+    await poll(coordinator, monkeypatch, T0 + HOUR + timedelta(minutes=1), 2)
+    await poll(coordinator, monkeypatch, datetime(2026, 10, 2, 9, tzinfo=UTC), 4)
+    await coordinator.async_flush()
+
+    restarted = make_coordinator(hass, mock_entry, monkeypatch)
+    await restarted.async_load()
+    await poll(restarted, monkeypatch, datetime(2026, 10, 2, 10, 1, tzinfo=UTC), 4)
+
+    assert restarted.data.months == coordinator.data.months
+    assert [month.period for month in restarted.data.months] == ["2026-09"]
+
+
 async def test_settings_come_from_the_entry(hass, mock_entry, monkeypatch) -> None:
     mock_entry.add_to_hass(hass)
     hass.config_entries.async_update_entry(
@@ -428,10 +485,10 @@ async def test_start_prefetches_and_schedules_a_daily_fetch(
     coordinator.async_stop()  # cancels the rescheduled timer
 
 
-async def test_days_are_kept_for_the_longest_window_and_the_previous_month(
+async def test_days_are_kept_for_the_monthly_history(
     hass, mock_entry, monkeypatch
 ) -> None:
-    """Days of the current and the previous month always stay; older ones only inside the longest window."""
+    """The monthly history of twelve months decides retention; the windows and the archive add nothing older."""
     coordinator = make_coordinator(
         hass, mock_entry, monkeypatch, **{CONF_ADDITIONAL_PERIODS: ["14d"]}
     )
@@ -452,9 +509,7 @@ async def test_days_are_kept_for_the_longest_window_and_the_previous_month(
         )
     today = (T0 + timedelta(days=99)).date()  # 2026-12-09
     kept = sorted(coordinator._days)
-    assert kept[0] == date(
-        2026, 11, 1
-    )  # previous month, although the 14-day window starts on the 26th
+    assert kept[0] == date(2026, 9, 1)  # inside the twelve-month history
     assert kept[-1] == today
     assert coordinator.data.previous_month is not None
     assert (
@@ -483,9 +538,7 @@ async def test_days_are_kept_for_the_previous_month_without_windows(
             day,
         )
     kept = sorted(coordinator._days)
-    assert kept[0] == date(
-        2027, 1, 1
-    )  # January is February's previous month: kept for the archive
+    assert kept[0] == date(2026, 11, 30)  # inside the twelve-month history
     assert coordinator.data.previous_month is not None
     assert coordinator.data.previous_month.start == datetime(
         2027, 1, 1, tzinfo=HELSINKI
