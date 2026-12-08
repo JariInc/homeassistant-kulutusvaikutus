@@ -290,11 +290,17 @@ def test_numeric_state(hass) -> None:
     hass.states.async_set("sensor.b", "unknown")
     hass.states.async_set("sensor.c", "unavailable")
     hass.states.async_set("sensor.d", "abc")
+    hass.states.async_set("sensor.e", "nan")
+    hass.states.async_set("sensor.f", "inf")
+    hass.states.async_set("sensor.g", "-inf")
 
     assert numeric_state(hass.states.get("sensor.a")) == 1.5
     assert numeric_state(hass.states.get("sensor.b")) is None
     assert numeric_state(hass.states.get("sensor.c")) is None
     assert numeric_state(hass.states.get("sensor.d")) is None
+    assert numeric_state(hass.states.get("sensor.e")) is None
+    assert numeric_state(hass.states.get("sensor.f")) is None
+    assert numeric_state(hass.states.get("sensor.g")) is None
     assert numeric_state(None) is None
 
 
