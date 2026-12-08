@@ -137,9 +137,21 @@ async def test_interval_is_finalized_at_the_next_boundary_with_the_meter_delta(
     assert month.start == datetime(
         2026, 9, 1, tzinfo=HELSINKI
     )  # the day the first row fell in
-    assert month.end == T0
+    assert month.end == T0 + HOUR
     assert coordinator.data.current_price == PRICE
     assert coordinator.data.periods["7d"].intervals == 2
+
+
+async def test_the_period_end_is_the_end_of_the_last_folded_interval(
+    hass, mock_entry, monkeypatch
+) -> None:
+    coordinator = make_coordinator(hass, mock_entry, monkeypatch)
+
+    await poll(coordinator, monkeypatch, T0 + timedelta(minutes=1), 100)
+    await poll(coordinator, monkeypatch, T0 + HOUR + timedelta(minutes=1), 103.5)
+
+    month = coordinator.data.periods[PERIOD_CURRENT_MONTH]
+    assert month.end == T0 + HOUR  # the last folded interval T0..T0+HOUR just ended
 
 
 async def test_zero_consumption_still_counts_the_price(
@@ -247,7 +259,7 @@ async def test_late_poll_finalizes_every_interval_that_ended(
     month = coordinator.data.periods[PERIOD_CURRENT_MONTH]
     assert month.intervals == 4  # three closed intervals plus the running one
     assert month.kwh == 7.0
-    assert month.end == T0 + 2 * HOUR  # the last closed interval
+    assert month.end == T0 + 3 * HOUR  # the end of the last closed interval
     # The 7 kWh is split evenly, so the two expensive hours weigh in too: 0.05 alone would mean
     # the whole delta landed in the first interval.
     assert month.weighted_average == pytest.approx(0.35)
@@ -681,7 +693,7 @@ async def test_restart_restores_the_period_sums(hass, mock_entry, monkeypatch) -
     after = restarted.data.periods[PERIOD_CURRENT_MONTH]
     assert after.kwh == 4.0  # the new interval adds on top of the restored sums
     assert after.start == datetime(2026, 9, 1, tzinfo=HELSINKI)
-    assert after.end == T0 + 2 * HOUR  # the last finalized interval's start
+    assert after.end == T0 + 3 * HOUR  # the end of the last finalized interval
 
 
 async def test_the_price_basis_survives_a_restart(
