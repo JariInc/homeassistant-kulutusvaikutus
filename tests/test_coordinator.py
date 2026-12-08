@@ -220,7 +220,10 @@ async def test_meter_reset_counts_from_zero(hass, mock_entry, monkeypatch) -> No
 async def test_late_poll_finalizes_every_interval_that_ended(
     hass, mock_entry, monkeypatch
 ) -> None:
-    coordinator = make_coordinator(hass, mock_entry, monkeypatch)
+    source = FakeSource(
+        {T0: 0.05, T0 + HOUR: 0.5, T0 + 2 * HOUR: 0.5, T0 + 3 * HOUR: 0.5}
+    )
+    coordinator = make_coordinator(hass, mock_entry, monkeypatch, source=source)
 
     await poll(coordinator, monkeypatch, T0 + timedelta(minutes=1), 0)
     await poll(
@@ -231,6 +234,37 @@ async def test_late_poll_finalizes_every_interval_that_ended(
     assert month.intervals == 4  # three closed intervals plus the running one
     assert month.kwh == 7.0
     assert month.end == T0 + 2 * HOUR  # the last closed interval
+    # The 7 kWh is split evenly, so the two expensive hours weigh in too: 0.05 alone would mean
+    # the whole delta landed in the first interval.
+    assert month.weighted_average == pytest.approx(0.35)
+
+
+async def test_a_late_poll_over_several_intervals_is_reported_once(
+    hass, mock_entry, monkeypatch, caplog
+) -> None:
+    coordinator = make_coordinator(hass, mock_entry, monkeypatch)
+
+    await poll(coordinator, monkeypatch, T0 + timedelta(minutes=1), 0)
+    await poll(coordinator, monkeypatch, T0 + HOUR + timedelta(minutes=1), 2)
+    assert "assumes even power" not in caplog.text  # one interval, nothing to split
+
+    await poll(coordinator, monkeypatch, T0 + 3 * HOUR + timedelta(minutes=2), 6)
+    assert caplog.text.count("assumes even power") == 1
+
+
+async def test_a_gap_longer_than_a_day_folds_nothing(
+    hass, mock_entry, monkeypatch, caplog
+) -> None:
+    """A clock jump would otherwise walk thousands of intervals and price lookups."""
+    coordinator = make_coordinator(hass, mock_entry, monkeypatch)
+
+    await poll(coordinator, monkeypatch, T0 + timedelta(minutes=1), 100)
+    await poll(coordinator, monkeypatch, T0 + 48 * HOUR + timedelta(minutes=1), 150)
+
+    month = coordinator.data.periods[PERIOD_CURRENT_MONTH]
+    assert month.intervals == 1  # only the running interval, no backfill
+    assert month.kwh == 0.0
+    assert caplog.text.count("the gap is longer than a day") == 1
 
 
 async def test_unsupported_consumption_sensor_is_skipped_with_one_warning(
@@ -261,7 +295,7 @@ async def test_quarter_hour_resolution_shortens_the_interval(
     assert (
         coordinator.data.periods[PERIOD_CURRENT_MONTH].intervals == 5
     )  # T0, +15, +30, +45 minutes closed, and the running one
-    assert coordinator.data.periods[PERIOD_CURRENT_MONTH].kwh == 2.0
+    assert coordinator.data.periods[PERIOD_CURRENT_MONTH].kwh == pytest.approx(2.0)
 
 
 async def test_month_rollover_resets_the_current_month(
@@ -414,12 +448,17 @@ async def test_days_older_than_the_monthly_history_are_forgotten(
         hass, mock_entry, monkeypatch, **{CONF_ADDITIONAL_PERIODS: ["60d"]}
     )
     first = datetime(2025, 9, 1, 10, tzinfo=UTC)
-    for day in range(0, 500, 30):  # every month, September 2025 to November 2026
+    for day in range(0, 481, 30):  # every month, September 2025 to December 2026
         await poll(coordinator, monkeypatch, first + timedelta(days=day), day)
+        await poll(
+            coordinator, monkeypatch, first + timedelta(days=day, hours=1), day + 1
+        )  # a gap longer than a day folds nothing, so each step needs its own interval
 
     today = (first + timedelta(days=480)).date()  # 2026-12-25
     kept = sorted(coordinator._days)
-    assert kept[0] == date(2025, 12, 1)  # twelve months before December 2026
+    assert kept[0] == date(
+        2025, 12, 30
+    )  # the oldest day polled inside the twelve months
     assert kept[-1] == today
     assert [month.period for month in coordinator.data.months][0] == "2025-12"
 
