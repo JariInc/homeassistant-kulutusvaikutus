@@ -400,7 +400,7 @@ class KulutusvaikutusCoordinator(DataUpdateCoordinator[KulutusvaikutusData]):
         current = interval_start(now, self._resolution)
         if current != self._pending:
             if self._pending is not None:
-                await self._async_finish(self._pending, current, now)
+                await self._async_finish(self._pending, current)
             self._pending = current
             self._consumption.begin()
         if self._consumption.reading is None:
@@ -439,9 +439,7 @@ class KulutusvaikutusCoordinator(DataUpdateCoordinator[KulutusvaikutusData]):
         )
         return data
 
-    async def _async_finish(
-        self, first: datetime, end: datetime, now: datetime
-    ) -> None:
+    async def _async_finish(self, first: datetime, end: datetime) -> None:
         """Fold one row per interval in [first, end); a row without a price or a reading is skipped."""
         count = (end - first) // self._interval
         if end - first > timedelta(days=1):
