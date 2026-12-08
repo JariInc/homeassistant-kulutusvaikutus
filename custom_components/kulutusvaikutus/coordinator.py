@@ -280,7 +280,7 @@ class KulutusvaikutusCoordinator(DataUpdateCoordinator[KulutusvaikutusData]):
             # Rows from another basis cannot be summed: a quarter-hour day counts four
             # times in the simple average and VAT in/out prices differ.
             _LOGGER.warning(
-                "Price resolution or VAT basis changed (resolution %s, VAT %s); the stored day sums are discarded and the current month starts over",
+                "Price resolution or VAT basis changed (resolution %s, VAT %s); all stored day sums (current and previous month, monthly history) are discarded",
                 self._resolution.value,
                 self.entry.options[CONF_VAT],
             )
