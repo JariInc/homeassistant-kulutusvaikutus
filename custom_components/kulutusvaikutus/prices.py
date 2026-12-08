@@ -303,9 +303,7 @@ def create_price_source(hass: HomeAssistant, entry: ConfigEntry[Any]) -> PriceSo
     """
     if entry.data[CONF_SPOT_SOURCE] == SPOT_SOURCE_SENSOR:
         return SensorSource(hass, entry)
-    assert (
-        entry.data.get(CONF_SPOT_SOURCE, SPOT_SOURCE_SAHKOTIN) == SPOT_SOURCE_SAHKOTIN
-    )
+    assert entry.data[CONF_SPOT_SOURCE] == SPOT_SOURCE_SAHKOTIN
     key = (Resolution(entry.options[CONF_RESOLUTION]), bool(entry.options[CONF_VAT]))
     sources = hass.data.setdefault(DATA_PRICE_SOURCES, {})
     if key not in sources:
