@@ -40,6 +40,8 @@ Full detail in `ARCHITECTURE.md`. If unsure, prefer the behavior below.
 - Type everything: config entries, coordinator data, dataclasses for rows (timestamp, price, kWh).
 - Efficient math: O(n) incremental aggregation per interval. No re-reading of full history on a refresh. Raspberry-Pi efficiency is a hard constraint.
 - Timezone: `Europe/Helsinki`. Billing period = calendar month, reset on the 1st. Handle DST explicitly.
+- Terminology: **Home Assistant Marketplace**, not HACS — HACS is the old name of the same store, so docs, README, translations and PR text say *Marketplace*. The release asset keeps its `hacs.json` filename; that is the file format the Marketplace reads.
+- Markdown docs (`README.md`, `docs/`, `ARCHITECTURE.md`): write formulas with GitHub's math extension — `$...$` inline and `$$...$$` blocks in KaTeX/MathJax syntax (`\frac`, `\sum`, `\begin{aligned}`, `\text{}`), not ASCII formulas or `text` code blocks. Code spans stay for what is literal: entity ids, attribute names, units and YAML.
 
 ## Layout — see `ARCHITECTURE.md` §3 for responsibilities
 

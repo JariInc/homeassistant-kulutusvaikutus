@@ -14,7 +14,7 @@
           "tracking_period": "Halvan sähkön vertailujakso",
           "update_trigger": "Päivityksen liipaisin",
           "price_unit": "Hinnan yksikkö",
-          "effective_price": "Näytä tehollisen hinnan sensori",
+          "effective_price": "Näytä efektiivisen hinnan sensori",
           "base_price": "Sopimuksen perushinta (c/kWh)"
         }
       }
@@ -25,7 +25,7 @@
       "spot_entity_required": "Valitse pörssihintasensori, kun lähteenä on sensori",
       "tracking_not_additional": "Vertailujakson on oltava kuluva kuukausi tai jokin valituista lisäjaksoista",
       "consumption_not_energy": "Valitse energiasensori (kWh tai Wh)",
-      "base_price_required": "Anna sopimuksen perushinta, jotta tehollinen hinta voidaan näyttää"
+      "base_price_required": "Anna sopimuksen perushinta, jotta efektiivinen hinta voidaan näyttää"
     }
   },
   "selector": {
@@ -114,7 +114,7 @@
         "name": "Painotettu keskihinta (viimeiset 60 päivää)"
       },
       "effective_price_current_month": {
-        "name": "Tehollinen hinta (kuluva kuukausi)"
+        "name": "Efektiivinen hinta (kuluva kuukausi)"
       }
     },
     "binary_sensor": {
@@ -127,7 +127,7 @@
     "step": {
       "init": {
         "title": "Kulutusvaikutuksen asetukset",
-        "description": "Hinnan tarkkuus, ALV, jaksot, päivityksen liipaisin ja tehollinen hinta.",
+        "description": "Hinnan tarkkuus, ALV, jaksot, päivityksen liipaisin ja efektiivinen hinta.",
         "data": {
           "resolution": "Hinnan tarkkuus",
           "vat": "Hinnat sisältävät ALV:n",
@@ -135,14 +135,14 @@
           "tracking_period": "Halvan sähkön vertailujakso",
           "update_trigger": "Päivityksen liipaisin",
           "price_unit": "Hinnan yksikkö",
-          "effective_price": "Näytä tehollisen hinnan sensori",
+          "effective_price": "Näytä efektiivisen hinnan sensori",
           "base_price": "Sopimuksen perushinta (c/kWh)"
         }
       }
     },
     "error": {
       "tracking_not_additional": "Vertailujakson on oltava kuluva kuukausi tai jokin valituista lisäjaksoista",
-      "base_price_required": "Anna sopimuksen perushinta, jotta tehollinen hinta voidaan näyttää"
+      "base_price_required": "Anna sopimuksen perushinta, jotta efektiivinen hinta voidaan näyttää"
     }
   }
 }
