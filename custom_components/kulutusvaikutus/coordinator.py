@@ -55,7 +55,7 @@ _TOMORROW_FETCH_HOUR = 15
 # Up to ten minutes of spread after 15:00, so independent installations do not fetch together.
 _FETCH_JITTER_SECONDS = 600.0
 _SUMS_STORE_VERSION = 1
-# Days are kept for the longest window, the previous-month archive and the monthly history.
+# Days are kept for twelve months so the monthly history can sum the finished months.
 _ARCHIVE_MONTHS = 12
 # A realtime meter may fire several times a second; one refresh per second is plenty.
 _MIN_REFRESH_GAP = timedelta(seconds=1)
@@ -498,20 +498,8 @@ class KulutusvaikutusCoordinator(DataUpdateCoordinator[KulutusvaikutusData]):
         self._store.async_delay_save(self._state, _SAVE_DELAY_SECONDS)
 
     def _retire(self, today: date) -> None:
-        """Forget days that neither the longest window nor the previous-month archive needs."""
-        longest = max(
-            (
-                PERIOD_DAYS[period]
-                for period in self.period_ids
-                if period in PERIOD_DAYS
-            ),
-            default=0,
-        )
-        window_start = today - timedelta(days=longest - 1) if longest else today
-        previous_month_first = (today.replace(day=1) - timedelta(days=1)).replace(day=1)
-        keep_from = min(
-            window_start, previous_month_first, _months_ago(today, _ARCHIVE_MONTHS)
-        )
+        """Keep twelve months of day records so the monthly history can sum the finished months (§11.21)."""
+        keep_from = _months_ago(today, _ARCHIVE_MONTHS)
         self._days = {day: sums for day, sums in self._days.items() if day >= keep_from}
 
     def _state(self) -> _StoredSums:
