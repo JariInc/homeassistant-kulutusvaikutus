@@ -484,6 +484,9 @@ class KulutusvaikutusCoordinator(DataUpdateCoordinator[KulutusvaikutusData]):
     def _fold(self, row: PriceRow) -> None:
         day = day_key(row.timestamp)
         sums = self._days.setdefault(day, DaySums())
+        if sums.last is not None and row.timestamp <= sums.last:
+            # A clock step back must not count an interval twice.
+            return
         sums.aggregator.add(row)
         sums.last = row.timestamp
         _LOGGER.debug(
