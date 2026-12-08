@@ -19,7 +19,7 @@ from custom_components.kulutusvaikutus.const import (
 from custom_components.kulutusvaikutus.coordinator import KulutusvaikutusCoordinator
 from custom_components.kulutusvaikutus.prices import SAHKOTIN_URL
 from tests.conftest import MOCK_OPTIONS
-from tests.test_coordinator import HOUR, poll, set_meter
+from tests.test_coordinator import HOUR, FakeSource, poll, set_meter
 
 HELSINKI = ZoneInfo("Europe/Helsinki")
 
@@ -404,3 +404,28 @@ async def test_effective_price_without_a_base_price_is_not_created(
         )
         is None
     )
+
+
+async def test_the_month_sensors_carry_the_monthly_history(
+    hass, mock_entry, aioclient_mock, monkeypatch
+) -> None:
+    """The finished months are chartable from one attribute: month, kWh and that month's prices."""
+    coordinator, ids = await setup_entry(hass, mock_entry, aioclient_mock)
+    monkeypatch.setattr(coordinator, "_source", FakeSource())
+    september = datetime(2026, 9, 3, 10, tzinfo=UTC)
+    await poll(coordinator, monkeypatch, september + timedelta(minutes=1), 0)
+    await poll(coordinator, monkeypatch, september + HOUR + timedelta(minutes=1), 2)
+    await poll(coordinator, monkeypatch, datetime(2026, 11, 2, 8, 1, tzinfo=UTC), 2)
+    await hass.async_block_till_done()
+
+    months = coordinator.data.months
+    monthly = hass.states.get(ids["consumption_effect_current_month"]).attributes[
+        "monthly"
+    ]
+    assert [row["month"] for row in monthly] == [month.period for month in months]
+    assert monthly[0]["month"] == "2026-09"
+    assert monthly[0]["kwh"] == pytest.approx(2.0)
+    assert monthly[0]["weighted_average"] == pytest.approx(months[0].weighted_average)
+    assert monthly[0]["simple_average"] == pytest.approx(months[0].simple_average)
+    assert monthly[0]["effect"] == pytest.approx(months[0].effect)
+    assert "monthly" not in hass.states.get(ids["consumption_effect_7d"]).attributes

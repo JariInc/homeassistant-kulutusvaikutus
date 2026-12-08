@@ -55,8 +55,16 @@ _TOMORROW_FETCH_HOUR = 15
 # Up to ten minutes of spread after 15:00, so independent installations do not fetch together.
 _FETCH_JITTER_SECONDS = 600.0
 _SUMS_STORE_VERSION = 1
+# Days are kept for the longest window, the previous-month archive and the monthly history.
+_ARCHIVE_MONTHS = 12
 # A realtime meter may fire several times a second; one refresh per second is plenty.
 _MIN_REFRESH_GAP = timedelta(seconds=1)
+
+
+def _months_ago(today: date, months: int) -> date:
+    """The first day of the month `months` calendar months before `today`."""
+    index = today.year * 12 + today.month - 1 - months
+    return date(index // 12, index % 12 + 1, 1)
 
 
 def _fetch_jitter() -> timedelta:
@@ -84,6 +92,7 @@ class KulutusvaikutusData:
 
     periods: dict[str, PeriodResult]
     previous_month: PeriodResult | None
+    months: list[PeriodResult]
     current_price: float | None
     tracking_period: str
     cheap: bool | None
@@ -457,7 +466,9 @@ class KulutusvaikutusCoordinator(DataUpdateCoordinator[KulutusvaikutusData]):
         )
         window_start = today - timedelta(days=longest - 1) if longest else today
         previous_month_first = (today.replace(day=1) - timedelta(days=1)).replace(day=1)
-        keep_from = min(window_start, previous_month_first)
+        keep_from = min(
+            window_start, previous_month_first, _months_ago(today, _ARCHIVE_MONTHS)
+        )
         self._days = {day: sums for day, sums in self._days.items() if day >= keep_from}
 
     def _state(self) -> _StoredSums:
@@ -487,6 +498,7 @@ class KulutusvaikutusCoordinator(DataUpdateCoordinator[KulutusvaikutusData]):
             previous_month=self._previous_month(
                 today.replace(day=1) - timedelta(days=1)
             ),
+            months=self._months_result(today),
             current_price=price_now,
             tracking_period=options[CONF_TRACKING_PERIOD],
             cheap=tracking.cheap_bool(price_now) if price_now is not None else None,
@@ -527,6 +539,18 @@ class KulutusvaikutusCoordinator(DataUpdateCoordinator[KulutusvaikutusData]):
 
     def _aggregator(self, period: str, today: date) -> PeriodAggregator:
         return PeriodAggregator.sum_of(self._parts(self._days_of(period, today)))
+
+    def _months_result(self, today: date) -> list[PeriodResult]:
+        """The finished calendar months still retained, oldest first: the monthly history."""
+        current = today.strftime("%Y-%m")
+        months: dict[str, list[date]] = {}
+        for day in self._days:
+            month = day.strftime("%Y-%m")
+            if month != current:
+                months.setdefault(month, []).append(day)
+        return [
+            self._result(month, sorted(days)) for month, days in sorted(months.items())
+        ]
 
     def _previous_month(self, any_day_of_it: date) -> PeriodResult | None:
         """The month before the current one, kept while its days are retained: the archive."""

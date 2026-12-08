@@ -67,13 +67,13 @@ Entiteettitunnukset (`entity_id`) muodostetaan englanniksi, ja näyttönimet mä
 
 Lisäattribuutit:
 - **Jaksoanturit:** `period_start`, `period_end`, `period_kwh`, `intervals`, `resolution`, `vat_included`, `price_source`, `last_update`.
-- **Kuluvan kuukauden anturit:** yllä mainittujen lisäksi edellisen päättyneen kuukauden luvut sähkölaskun tarkistamista varten: `previous_month`, `previous_month_effect`, `previous_month_weighted_average_price`, `previous_month_kwh`.
+- **Kuluvan kuukauden anturit:** yllä mainittujen lisäksi edellisen päättyneen kuukauden luvut sähkölaskun tarkistamista varten: `previous_month`, `previous_month_effect`, `previous_month_weighted_average_price`, `previous_month_kwh`, sekä `monthly`: kuluneet kuukaudet (enintään 12) riveinä `{month, kwh, effect, weighted_average, simple_average}` kuvaajia varten.
 - **Efektiivisen hinnan anturi:** `base_price` (sopimuksen perushinta näyttöyksikössä) sekä muut jaksoanturin tiedot.
 - **Halvan sähkön binäärianturi:** `current_price`, `weighted_average`, `tracking_period` ja yhteiset metatiedot, joihin kuuluu `price_unit`.
 
 Laskuesimerkit: [Käyttötapaukset](docs/kayttotapaukset.md) – laitekohtainen osuus ja vertailu pörssisähkösopimukseen.
 
-Valmiit kuvaajat: [Plotly-kuvaajat](docs/plotly-kuvaajat.md) – reaaliaikainen hintakuvaaja ja päivittäiset kustannukset pylväinä.
+Valmiit kuvaajat: [Plotly-kuvaajat](docs/plotly-kuvaajat.md) – reaaliaikainen hintakuvaaja ja kuukausikustannukset pylväinä.
 
 ## Laskentaperiaatteet
 
