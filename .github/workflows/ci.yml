@@ -9,13 +9,22 @@ on:
 jobs:
   test:
     runs-on: ubuntu-latest
+    # id-token: write lets Codecov authenticate with OIDC instead of a stored token.
+    permissions:
+      contents: read
+      id-token: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           enable-cache: true
       - run: uv sync --locked
-      - run: uv run pytest
+      - run: uv run pytest --cov-report=xml
+      # The release gate calls this workflow without id-token, so only push/PR runs upload.
+      - if: github.event_name != 'workflow_call'
+        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
+        with:
+          use_oidc: true
       - run: uv run pip-audit
       - run: uv run ruff check .
       - run: uv run ruff format --check .

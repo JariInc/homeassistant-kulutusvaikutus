@@ -93,7 +93,7 @@ docker run --rm --security-opt label=disable -v "$PWD:/github/workspace" ghcr.io
 
 ## CI / release
 
-- GitHub Actions on every push/PR: tests → audit → lint → type check → hassfest.
+- GitHub Actions on every push/PR: tests → audit → lint → type check → hassfest. The test job uploads `coverage.xml` to Codecov with OIDC (`id-token: write`, no stored token), which feeds the dynamic coverage badge in `README.md`; the release gate skips the upload.
 - Dependabot (`.github/dependabot.yml`) opens weekly PRs for pinned Actions and for the uv dev toolchain (HA test harness grouped separately from lint/type tooling); CI gates them like any PR.
 - **Every change lands as a pull request into `main`; do not push commits straight to `main`.** Branch from `main`, push the branch, `gh pr create`, wait for green CI, then squash-merge. GitHub's automatic release notes list exactly the pull requests merged since the previous tag, so a direct commit would be invisible in them.
 - The **PR title is the release-note line**: write it as an imperative summary ("Add a current-day sensor"), not "Fixed stuff". Label the PR `enhancement`, `bug`, `documentation` or `dependencies` so `.github/release.yml` groups it; an unlabelled PR falls into "Other".
