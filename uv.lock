@@ -1296,7 +1296,7 @@ wheels = [
 
 [[package]]
 name = "homeassistant-kulutusvaikutus"
-version = "0.2.2"
+version = "0.3.1"
 source = { virtual = "." }
 
 [package.dev-dependencies]
