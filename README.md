@@ -61,7 +61,6 @@ Entiteettitunnukset (`entity_id`) muodostetaan englanniksi, ja näyttönimet mä
 | `sensor.kulutusvaikutus_consumption_effect_<jakso>` | Jakson kulutusvaikutus (`€/kWh` tai `c/kWh`); tila on `unknown`, kunnes jaksolla on kulutusta |
 | `sensor.kulutusvaikutus_weighted_average_price_<jakso>` | Jakson kulutuspainotettu keskihinta (`€/kWh` tai `c/kWh`) |
 | `sensor.kulutusvaikutus_effective_price_current_month` | Tehollinen hinta (`€/kWh` tai `c/kWh`): sopimuksen perushinta + kuluvan kuukauden kulutusvaikutus. Vain kun *Tehollinen hinta* on valittu asetuksista |
-| `sensor.kulutusvaikutus_cheap_electricity_ratio` | Sähkön edullisuussuhde `0–1`: `0`, kun nykyhinta on vähintään vertailujakson keskihinnan verran, ja `1`, kun hinta alittaa keskihinnan vähintään sen itseisarvon verran (positiivisella keskihinnalla `≤ 0 €/kWh`) |
 | `binary_sensor.kulutusvaikutus_cheap_electricity` | Halpa sähkö: päällä (`on`), kun nykyhinta alittaa vertailujakson painotetun keskihinnan |
 
 `<jakso>` on `current_day` (kuluva päivä), `current_month` (kuluva kuukausi), `last_7_days`, `last_14_days`, `last_30_days` tai `last_60_days`. Kuluva päivä ja kuluva kuukausi ovat aina mukana; 7/14/30/60 päivän jaksot valitaan asetuksista. Kun jakson valinnan poistaa, sen anturit poistetaan käytöstä (integraation poistamana), ja valinta palauttaa samat anturit entiselleen. Itse poistettu anturi pysyy poissa käytöstä.
