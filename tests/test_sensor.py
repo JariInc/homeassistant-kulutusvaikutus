@@ -353,6 +353,40 @@ async def test_effective_price_adds_the_base_price_to_the_effect(
     assert state.attributes[ATTR_UNIT_OF_MEASUREMENT] == "€/kWh"
 
 
+async def test_the_month_archives_stay_off_the_effective_price_sensor(
+    hass, mock_entry, aioclient_mock, monkeypatch
+) -> None:
+    """The derived sensor leaves the archive rows to the two real month sensors."""
+    await setup_entry(hass, mock_entry, aioclient_mock)
+    hass.config_entries.async_update_entry(
+        mock_entry,
+        options={**MOCK_OPTIONS, CONF_EFFECTIVE_PRICE: True, CONF_BASE_PRICE: 7.99},
+    )
+    await hass.async_block_till_done()  # the options flow reloads the entry
+    coordinator = mock_entry.runtime_data.coordinator
+    ids = {
+        entity.unique_id.removeprefix(f"{mock_entry.entry_id}-"): entity.entity_id
+        for entity in er.async_entries_for_config_entry(
+            er.async_get(hass), mock_entry.entry_id
+        )
+    }
+
+    await poll(coordinator, monkeypatch, T0 + HOUR / 60, 0)
+    await poll(coordinator, monkeypatch, T0 + HOUR + HOUR / 60, 1)
+    await hass.async_block_till_done()
+
+    effective = hass.states.get(ids["effective_price_current_month"]).attributes
+    assert "monthly" not in effective
+    assert "previous_month" not in effective
+    for key in (
+        "consumption_effect_current_month",
+        "weighted_average_price_current_month",
+    ):
+        attributes = hass.states.get(ids[key]).attributes
+        assert "monthly" in attributes
+        assert "previous_month" in attributes
+
+
 async def test_effective_price_follows_the_price_unit(
     hass, mock_entry, aioclient_mock, monkeypatch
 ) -> None:
