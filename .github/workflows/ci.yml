@@ -25,7 +25,10 @@ jobs:
         uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
         with:
           use_oidc: true
-          # Temporary diagnostic: print the CLI's HTTP flow for the upload.
+          # Temporary diagnostic: the new (shelter) upload path never attaches a report
+          # to the commit for this repo, so the badge stays "unknown". Try the legacy
+          # endpoint, which creates the report in the upload request itself.
+          use_legacy_upload_endpoint: true
           verbose: true
           fail_ci_if_error: true
       - run: uv run pip-audit
