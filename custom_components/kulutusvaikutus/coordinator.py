@@ -424,9 +424,30 @@ class KulutusvaikutusCoordinator(DataUpdateCoordinator[KulutusvaikutusData]):
         self, first: datetime, end: datetime, now: datetime
     ) -> None:
         """Fold one row per interval in [first, end); a row without a price or a reading is skipped."""
+        count = (end - first) // self._interval
+        if end - first > timedelta(days=1):
+            # A clock step (a Pi without an RTC) must not loop thousands of price lookups.
+            self._warn_once(
+                "catchup",
+                "Skipping the %s intervals from %s to %s; the gap is longer than a day",
+                count,
+                first,
+                end,
+            )
+            self._consumption.begin()
+            return
+        kwh = self._consumption.take()
+        if kwh is not None and count > 1:
+            self._warn_once(
+                "split",
+                "Splitting %.3f kWh over the %s intervals from %s to %s; assumes even power",
+                kwh,
+                count,
+                first,
+                end,
+            )
         interval = first
         while interval < end:
-            kwh = self._consumption.take()
             price = await self._source.async_price(interval)
             if kwh is None:
                 self._warn_once(
@@ -439,9 +460,9 @@ class KulutusvaikutusCoordinator(DataUpdateCoordinator[KulutusvaikutusData]):
                     "price", "No spot price for %s; interval skipped", interval
                 )
             else:
-                self._fold(PriceRow(interval, price, kwh))
+                self._fold(PriceRow(interval, price, kwh / count))
             interval += self._interval
-            self._consumption.begin()
+        self._consumption.begin()
 
     def _fold(self, row: PriceRow) -> None:
         day = day_key(row.timestamp)
