@@ -246,7 +246,9 @@ class KulutusvaikutusPeriodSensor(
         }
         if self._base_price is not None:
             attributes["base_price"] = self._base_price * self._prices.factor
-        if self._period == PERIOD_CURRENT_MONTH:
+        # Only the real month sensors carry the archives: the derived effective price
+        # would triple the per-refresh recorder cost of the rows.
+        if self._period == PERIOD_CURRENT_MONTH and self._base_price is None:
             attributes.update(
                 previous_month_attributes(
                     self.coordinator.data.previous_month, self._prices
