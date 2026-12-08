@@ -684,6 +684,91 @@ async def test_restart_restores_the_period_sums(hass, mock_entry, monkeypatch) -
     assert after.end == T0 + 2 * HOUR  # the last finalized interval's start
 
 
+async def test_the_price_basis_survives_a_restart(
+    hass, mock_entry, monkeypatch
+) -> None:
+    """A store summed on the entry's own basis is restored unchanged."""
+    coordinator = make_coordinator(hass, mock_entry, monkeypatch)
+    await poll(coordinator, monkeypatch, T0 + timedelta(minutes=1), 0)
+    await poll(coordinator, monkeypatch, T0 + HOUR + timedelta(minutes=1), 2)
+
+    assert coordinator._state()["resolution"] == "hourly"
+    assert coordinator._state()["vat"] is True
+    await coordinator.async_flush()
+
+    restarted = make_coordinator(hass, mock_entry, monkeypatch)
+    await restarted.async_load()
+
+    assert restarted._days.keys() == coordinator._days.keys()
+
+
+async def test_a_changed_vat_basis_starts_the_sums_over(
+    hass, mock_entry, monkeypatch, caplog
+) -> None:
+    """VAT-inclusive and ex-VAT rows cannot be summed, so the days are dropped with one warning."""
+    caplog.set_level(logging.WARNING, logger=LOGGER)
+    coordinator = make_coordinator(hass, mock_entry, monkeypatch)
+    await poll(coordinator, monkeypatch, T0 + timedelta(minutes=1), 0)
+    await poll(coordinator, monkeypatch, T0 + HOUR + timedelta(minutes=1), 2)
+    await coordinator.async_flush()
+
+    restarted = make_coordinator(hass, mock_entry, monkeypatch, **{CONF_VAT: False})
+    await restarted.async_load()
+
+    assert restarted._days == {}
+    warnings = [record for record in caplog.records if record.name == LOGGER]
+    assert len(warnings) == 1  # one warning per load, not per day
+    assert warnings[0].levelno == logging.WARNING
+
+
+async def test_a_changed_resolution_starts_the_sums_over(
+    hass, mock_entry, monkeypatch, caplog
+) -> None:
+    """A quarter-hour day counts four times in the simple average, so the hourly days are dropped."""
+    caplog.set_level(logging.WARNING, logger=LOGGER)
+    coordinator = make_coordinator(hass, mock_entry, monkeypatch)
+    await poll(coordinator, monkeypatch, T0 + timedelta(minutes=1), 0)
+    await poll(coordinator, monkeypatch, T0 + HOUR + timedelta(minutes=1), 2)
+    await coordinator.async_flush()
+
+    restarted = make_coordinator(
+        hass, mock_entry, monkeypatch, **{CONF_RESOLUTION: "15min"}
+    )
+    await restarted.async_load()
+
+    assert restarted._days == {}
+    warnings = [record for record in caplog.records if record.name == LOGGER]
+    assert len(warnings) == 1  # one warning per load, not per day
+    assert warnings[0].levelno == logging.WARNING
+
+
+async def test_a_store_without_a_price_basis_keeps_its_days(
+    hass, mock_entry, monkeypatch, caplog
+) -> None:
+    """A store written before the basis was recorded has no such keys and is loaded as it is."""
+    caplog.set_level(logging.WARNING, logger=LOGGER)
+    coordinator = make_coordinator(hass, mock_entry, monkeypatch)
+    await coordinator._store.async_save(
+        {
+            "days": [
+                {
+                    "day": "2026-09-01",
+                    "sum_price": 0.1,
+                    "sum_price_kwh": 0.2,
+                    "sum_kwh": 2.0,
+                    "count": 1,
+                    "last": T0.isoformat(),
+                }
+            ]
+        }
+    )
+
+    await coordinator.async_load()
+
+    assert [sums.aggregator.count for sums in coordinator._days.values()] == [1]
+    assert not caplog.records
+
+
 async def test_setup_logs_what_it_detected(
     hass, mock_entry, monkeypatch, caplog
 ) -> None:
