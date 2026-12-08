@@ -61,6 +61,7 @@ class FakeSource:
 METER_KINDS = {
     "energy": {"unit_of_measurement": "kWh", "device_class": "energy"},
     "watt_hours": {"unit_of_measurement": "Wh", "device_class": "energy"},
+    "megawatt_hours": {"unit_of_measurement": "MWh", "device_class": "energy"},
     "other": {"unit_of_measurement": "apples"},
 }
 
@@ -204,6 +205,19 @@ async def test_a_watt_hour_meter_is_read_in_kwh(hass, mock_entry, monkeypatch) -
 
     await poll(coordinator, monkeypatch, T0 + timedelta(minutes=1), 1000)
     await poll(coordinator, monkeypatch, T0 + HOUR + timedelta(minutes=1), 1500)
+
+    assert coordinator.data.periods[PERIOD_CURRENT_MONTH].kwh == pytest.approx(0.5)
+
+
+async def test_a_megawatt_hour_meter_is_read_in_kwh(
+    hass, mock_entry, monkeypatch
+) -> None:
+    coordinator = make_coordinator(
+        hass, mock_entry, monkeypatch, meter="megawatt_hours"
+    )
+
+    await poll(coordinator, monkeypatch, T0 + timedelta(minutes=1), 1)
+    await poll(coordinator, monkeypatch, T0 + HOUR + timedelta(minutes=1), 1.0005)
 
     assert coordinator.data.periods[PERIOD_CURRENT_MONTH].kwh == pytest.approx(0.5)
 
