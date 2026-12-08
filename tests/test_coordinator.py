@@ -281,6 +281,22 @@ async def test_a_gap_longer_than_a_day_folds_nothing(
     assert caplog.text.count("the gap is longer than a day") == 1
 
 
+async def test_a_clock_step_back_does_not_fold_an_interval_twice(
+    hass, mock_entry, monkeypatch
+) -> None:
+    """The clock stepping back replays an interval already folded; it must not count it again."""
+    coordinator = make_coordinator(hass, mock_entry, monkeypatch)
+
+    await poll(coordinator, monkeypatch, T0 + timedelta(minutes=1), 100)
+    await poll(coordinator, monkeypatch, T0 + HOUR + timedelta(minutes=1), 101)
+    await poll(coordinator, monkeypatch, T0 + timedelta(minutes=30), 100.5)
+    await poll(coordinator, monkeypatch, T0 + HOUR + timedelta(minutes=1), 101.5)
+
+    (day,) = coordinator._state()["days"]
+    assert day["count"] == 1  # the first fold, not the replay
+    assert day["sum_kwh"] == pytest.approx(1.0)
+
+
 async def test_unsupported_consumption_sensor_is_skipped_with_one_warning(
     hass, mock_entry, monkeypatch, caplog
 ) -> None:
