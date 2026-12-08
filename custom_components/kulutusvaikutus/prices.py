@@ -8,6 +8,7 @@ import asyncio
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 import logging
+import math
 import random
 from typing import Any, Protocol, TypedDict
 
@@ -43,13 +44,14 @@ _BACKOFF_CAP = timedelta(minutes=15)
 
 
 def numeric_state(state: State | None) -> float | None:
-    """The numeric state of an entity, or None when it is missing, unknown, unavailable or not a number."""
+    """The numeric state of an entity, or None when it is missing, unknown, unavailable or not a finite number."""
     if state is None or state.state in ("unknown", "unavailable"):
         return None
     try:
-        return float(state.state)
+        value = float(state.state)
     except ValueError:
         return None
+    return value if math.isfinite(value) else None
 
 
 class PriceSource(Protocol):

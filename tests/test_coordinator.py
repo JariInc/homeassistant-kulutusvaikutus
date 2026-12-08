@@ -6,6 +6,7 @@ into the period bookkeeping.
 
 from datetime import UTC, date, datetime, timedelta
 import logging
+import math
 from typing import cast
 from zoneinfo import ZoneInfo
 
@@ -790,6 +791,32 @@ async def test_a_non_numeric_reading_is_reported_on_the_poll(
     await poll(coordinator, monkeypatch, T0 + timedelta(minutes=2), "unavailable")
 
     assert caplog.text.count("has no numeric reading") == 1
+
+
+async def test_a_non_finite_reading_cannot_poison_the_sums(
+    hass, mock_entry, monkeypatch, caplog
+) -> None:
+    """A NaN meter reading skips its interval like an unknown one instead of poisoning the sums."""
+    coordinator = make_coordinator(hass, mock_entry, monkeypatch)
+
+    await poll(coordinator, monkeypatch, T0 + timedelta(minutes=1), 100)
+    await poll(coordinator, monkeypatch, T0 + HOUR + timedelta(minutes=1), 105)
+    await poll(coordinator, monkeypatch, T0 + 2 * HOUR + timedelta(minutes=1), "nan")
+    await poll(
+        coordinator, monkeypatch, T0 + 3 * HOUR + timedelta(minutes=1), 110
+    )  # no start reading
+
+    days = coordinator._state()["days"]
+    assert [day["sum_kwh"] for day in days] == [5.0]
+    assert all(
+        math.isfinite(value)
+        for day in days
+        for value in day.values()
+        if isinstance(value, float)
+    )
+    month = coordinator.data.periods[PERIOD_CURRENT_MONTH]
+    assert month.kwh == 5.0
+    assert caplog.text.count("No consumption reading") == 1
 
 
 async def test_a_missing_price_for_now_is_reported_once(
