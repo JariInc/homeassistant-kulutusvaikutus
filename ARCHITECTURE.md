@@ -55,7 +55,7 @@ sahkotin.fi/prices  (+ optional user spot/consumption sensors via HA state machi
 
 | File | Responsibility |
 |------|----------------|
-| `__init__.py` | `async_setup_entry` / `async_unload_entry`; build coordinator, forward platforms |
+| `__init__.py` | `async_setup_entry` / `async_unload_entry`; build coordinator, forward platforms. `async_remove_entry` deletes the entry's stored day sums |
 | `manifest.json` | domain, version, `config_flow`, `iot_class`, `integration_type` |
 | `config_flow.py` | UI wizard + options flow (see §7) |
 | `coordinator.py` | `DataUpdateCoordinator[KulutusvaikutusData]`; owns the refresh triggers (§8), folds finished intervals, publishes one result set |

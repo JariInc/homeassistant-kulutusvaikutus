@@ -17,6 +17,7 @@ from .coordinator import (
     KulutusvaikutusConfigEntry,
     KulutusvaikutusCoordinator,
     KulutusvaikutusRuntimeData,
+    sums_store,
 )
 
 PLATFORMS = (Platform.SENSOR, Platform.BINARY_SENSOR)
@@ -82,3 +83,10 @@ async def async_unload_entry(
 ) -> bool:
     """Unload the entity platforms."""
     return await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
+
+
+async def async_remove_entry(
+    hass: HomeAssistant, entry: KulutusvaikutusConfigEntry
+) -> None:
+    """Drop the stored day sums with the entry."""
+    await sums_store(hass, entry.entry_id).async_remove()

@@ -141,6 +141,11 @@ class _StoredSums(TypedDict):
     vat: NotRequired[bool]
 
 
+def sums_store(hass: HomeAssistant, entry_id: str) -> Store[_StoredSums]:
+    """Where an entry's day sums live; deleted with the entry."""
+    return Store(hass, _SUMS_STORE_VERSION, f"{DOMAIN}_{entry_id}_days")
+
+
 class ConsumptionTracker:
     """Consumption of one interval from a cumulative energy sensor.
 
@@ -256,9 +261,7 @@ class KulutusvaikutusCoordinator(DataUpdateCoordinator[KulutusvaikutusData]):
         self._warned: set[str] = set()
         self._days: dict[date, DaySums] = {}
         self._loaded = False
-        self._store: Store[_StoredSums] = Store(
-            hass, _SUMS_STORE_VERSION, f"{DOMAIN}_{entry.entry_id}_days"
-        )
+        self._store = sums_store(hass, entry.entry_id)
         super().__init__(
             hass,
             _LOGGER,
