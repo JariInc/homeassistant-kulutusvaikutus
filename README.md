@@ -91,26 +91,20 @@ Valmiit kuvaajat: [Plotly-kuvaajat](docs/plotly-kuvaajat.md) – reaaliaikainen 
 
 ## Laskentaperiaatteet
 
-- **Jaksotus:** kun tunti- tai varttijakso päättyy, sen hinta ja kulutus summataan kyseisen vuorokauden lukuihin. Kulutus saadaan energiamittarin jakson loppu- ja alkulukeman erotuksesta. Kuluva jakso näkyy luvuissa alustavana koko ajan: arvot päivittyvät valitun liipaisimen mukaan ja hintajakson vaihtuessa aina, ja jakson päättyessä alustava rivi korvautuu lopullisella. Yksinkertaisessa keskihinnassa kuluvan jakson hinta painotetaan kuluneella osuudella jaksosta, joten arvo ei hyppää hintajakson vaihtuessa.
-- **Tallennus ja uudelleenkäynnistys:** päiväkohtaiset summat tallennetaan Home Assistantin omaan tallennustilaan (`.storage`), joten laskenta jatkuu uudelleenkäynnistyksen jälkeen siitä, mihin se jäi. Hinnan tarkkuuden vaihtaminen nollaa kaikki tallennetut päiväsummat – myös edellisen kuukauden ja kuukausihistorian – ja lokiin kirjataan siitä yksi varoitus. ALV-perusteen vaihtaminen sen sijaan skaalaa tallennetut summat uudelleen (sahkotin.fi-hinnoissa ALV on 25,5 %), joten historia säilyy.
-- **Ei takautuvaa täydennystä:** uudessa asennuksessa laskenta alkaa käyttöönottohetkestä – kuluvan kuukauden aiempia päiviä ei haeta takautuvasti Home Assistantin historiasta (`recorder`) tai tilastoista.
-- **Aikavyöhyke ja kesäaika:** kuukausirajat ja hintajaksot määräytyvät Suomen ajan (`Europe/Helsinki`) mukaan. Kellonsiirtopäivinä vuorokaudessa on 23 tai 25 tuntia.
-- **Nollakulutus ja puuttuvat tiedot:** jaksot, joissa kulutus on nolla, lasketaan mukaan pörssisähkön keskihintaan, mutta ne eivät vaikuta kulutuspainotettuun keskihintaan. Jos hintatieto puuttuu, jakso ohitetaan. Jos mittarilukema puuttuu, jakson hinta lasketaan edelleen mukaan keskihintaan mutta sen kulutus jää laskuista pois; mittari, joka palaa jakson aikana, lasketaan lukeman paluusta lähtien. Lokiin kirjataan kustakin puutteesta kertaalleen varoitus.
-- **Efektiivinen hinta:** valinnainen anturi, joka lisää sopimuksen perushinnan (*perushinta*) kulutusvaikutukseen: `efektiivinen hinta = perushinta + kulutusvaikutus`. Perushinta syötetään sentteinä kilowattitunnilta sellaisenaan kuin sopimuksessa lukee, eikä siihen lisätä ALV:ta eikä siihen sovelleta hintalähdettä. Anturi luodaan vain kuluvalle kuukaudelle eli laskutusjaksolle.
-- **Hintojen haku ja vikasietoisuus:** seuraavan vuorokauden hinnat haetaan `sahkotin.fi`-palvelusta päivittäin klo 15 Suomen aikaa (satunnaisesti enintään 10 min myöhemmin, jotta eri asennukset eivät hae samalla hetkellä) sekä tarvittaessa puuttuvilta jaksoilta. Jos haku epäonnistuu, käytetään välimuistissa olevia hintoja ja hakua yritetään uudelleen kasvavin, satunnaistetuin välein (30 s → enintään 15 min). Samalla hinnan tarkkuudella ja ALV-asetuksella toimivat integraatiot käyttävät yhteistä hintavälimuistia ja tekevät korkeintaan yhden haun kerrallaan, joten useampi asennus ei hae samoja hintoja moneen kertaan.
+- **Ajoitus ja jaksotus:** Laskenta perustuu Suomen aikaan (`Europe/Helsinki`), ja arvot summataan päivittäin tunti- tai varttijaksoittain.
+- **Tallennus ja palautuminen:** Päiväsummat tallennetaan (`.storage`), joten laskenta jatkuu uudelleenkäynnistyksen jälkeen. ALV-perusteen muutos skaalaa summat, kun taas hinnan tarkkuuden muutos nollaa ne.
+- **Historia ja tiedot:** Laskenta alkaa käyttöönottohetkestä; historiadataa ei haeta takautuvasti. Nollakulutukset lasketaan mukaan pörssihintaan, mutta eivät painotettuun keskihintaan. Puuttuvat hintatiedot ohitetaan.
+- **Efektiivinen hinta:** Valinnainen anturi kuluvalle kuukaudelle: `efektiivinen hinta = perushinta + kulutusvaikutus`.
+- **Hinnat ja vikasietoisuus:** Hinnat haetaan `sahkotin.fi`-palvelusta päivittäin klo 15; haku on vikasietoinen ja käyttää yhteistä välimuistia.
 
 ## Vianmääritys
 
-- **Anturin tila on `unknown`:** jaksolle ei ole kertynyt kulutusta, kulutussensorin tila ei ole numeerinen tai pörssihintaa ei ole saatu. Lokiin kirjataan syystä yksi varoitus. Jaksolle, jolla ei ole kulutusta, ei ole kulutuspainotettua keskihintaa.
-- **Integraatio odottaa alustusta (*setup retry*):** valittua kulutussensoria ei vielä löydy tai sitä ei tunnisteta energiamittariksi (`kWh`, `Wh`). Home Assistant yrittää alustusta automaattisesti uudelleen, kun sensori tulee käyttöön.
-- **Yksikön vaihto katkaisee pitkän aikavälin tilastot:** kun vaihdat hinnan yksikön euroista sentteihin tai takaisin, Home Assistant ei pysty muuntamaan aiempia tilastoja, koska `c/kWh` ei ole sille tuttu yksikkö. Tilastointi jatkuu vasta, kun vanhat tilastot on poistettu: *Asetukset → Kehittäjätyökalut → Tilastot*, hae *kulutusvaikutus* ja poista kunkin hintasensorin tilastot. Samalla poistuvat niiden aiemmat luvut; integraation oma tallennus ja kuluvan kauden laskenta säilyvät ennallaan.
-- **Lukemat poikkeavat sähkölaskusta:** tarkista ALV-asetus ja huomioi, että omaa hintasensoria käytettäessä sen arvo luetaan sellaisenaan (`€/kWh`) ilman ALV-muunnosta. Jos integraatio on otettu käyttöön kesken kuukauden, luvut vastaavat sähkölaskua vasta seuraavasta täydestä kalenterikuukaudesta alkaen. Laskun erittely: [Vertailu pörssisähkösopimukseen](docs/kayttotapaukset.md#vertailu-pörssisähkösopimukseen).
+- **Tila `unknown`:** Jaksolle ei ole kertynyt kulutusta, lukema ei ole numeerinen tai hinta puuttuu.
+- **Alustusvirhe:** Sensori puuttuu tai ei ole energiamittari.
+- **Yksikön vaihto:** Poista vanhat tilastot (*Asetukset → Kehittäjätyökalut → Tilastot*).
+- **Sähkölasku:** Tarkista ALV-asetus; luvut vastaavat laskua täydestä kuukaudesta alkaen.
 
-### Lokitus
-
-Käyttöönotosta kirjataan lokiin yksi `INFO`-rivi (kulutussensori, tunnistettu tyyppi, hintalähde, tarkkuus ja päivityksen liipaisin). Syy siihen, miksi jokin arvo on `unknown` tai jakso ohitetaan, kirjataan kertaalleen `WARNING`-tasona. `DEBUG`-tasolla lokiin tulee lisäksi rivi jokaisesta kyselystä ja jokaisesta päättyneestä jaksosta.
-
-Ota `DEBUG` käyttöön lisäämällä `configuration.yaml`-tiedostoon ja käynnistämällä Home Assistant uudelleen:
+**Lokitus:** Lisää `custom_components.kulutusvaikutus: debug` kohtaan `logger: logs:` (**Asetukset → Järjestelmä → Lokit**).
 
 ```yaml
 logger:
@@ -118,8 +112,6 @@ logger:
   logs:
     custom_components.kulutusvaikutus: debug
 ```
-
-Loki löytyy kohdasta **Asetukset → Järjestelmä → Lokit** (tai `home-assistant.log`, esim. `ha core logs`). Muista poistaa rivi, kun vianmääritys on tehty.
 
 ## Kehitys
 
