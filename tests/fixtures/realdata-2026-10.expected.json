@@ -1,0 +1,10 @@
+{
+  "period": "2026-10",
+  "source": "October 2026 electricity bill (kulutusvaikutus contract), c/kWh incl. 25.5% VAT; the effect as printed on the bill, a negative credit",
+  "prices": "sahkotin.fi GET /prices?fix&vat&start=2026-09-30T21:00:00.000Z&end=2026-10-31T22:00:00.000Z (snt/kWh, converted to EUR/kWh), fetched 2026-12-09",
+  "kwh": 1299.86,
+  "intervals": 745,
+  "simple_average": 0.0477,
+  "weighted_average": 0.0404,
+  "effect": -0.0074
+}
