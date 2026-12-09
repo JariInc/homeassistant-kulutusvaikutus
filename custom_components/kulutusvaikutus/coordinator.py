@@ -182,9 +182,16 @@ class ConsumptionTracker:
         self._start_reading = self._reading()
 
     def take(self) -> float | None:
-        """Consumption since `begin()`; None when it could not be measured."""
+        """Consumption since `begin()`; None when it could not be measured.
+
+        A meter that had no reading at the interval start is measured from its first
+        reading after it, so a blip at the boundary costs only the time it lasted.
+        """
         reading = self._reading()
-        if reading is None or self._start_reading is None:
+        if self._start_reading is None:
+            self._start_reading = reading
+            return None
+        if reading is None:
             return None
         return (
             reading if reading < self._start_reading else reading - self._start_reading
@@ -440,7 +447,7 @@ class KulutusvaikutusCoordinator(DataUpdateCoordinator[KulutusvaikutusData]):
         return data
 
     async def _async_finish(self, first: datetime, end: datetime) -> None:
-        """Fold one row per interval in [first, end); a row without a price or a reading is skipped."""
+        """Fold one row per interval in [first, end); a row without a price is skipped, one without a reading folds with zero kWh."""
         count = (end - first) // self._interval
         if end - first > timedelta(days=1):
             # A clock step (a Pi without an RTC) must not loop thousands of price lookups.
@@ -466,18 +473,21 @@ class KulutusvaikutusCoordinator(DataUpdateCoordinator[KulutusvaikutusData]):
         interval = first
         while interval < end:
             price = await self._source.async_price(interval)
-            if kwh is None:
-                self._warn_once(
-                    "reading",
-                    "No consumption reading for %s; interval skipped",
-                    interval,
-                )
-            elif price is None:
+            if price is None:
                 self._warn_once(
                     "price", "No spot price for %s; interval skipped", interval
                 )
             else:
-                self._fold(PriceRow(interval, price, kwh / count))
+                if kwh is None:
+                    # Every interval belongs to the simple average; only its kWh is unknown.
+                    self._warn_once(
+                        "reading",
+                        "No consumption reading for %s; its consumption is not counted",
+                        interval,
+                    )
+                self._fold(
+                    PriceRow(interval, price, kwh / count if kwh is not None else 0.0)
+                )
             interval += self._interval
         self._consumption.begin()
 

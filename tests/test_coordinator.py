@@ -179,7 +179,7 @@ async def test_zero_consumption_still_counts_the_price(
     )  # the price paid above the simple average
 
 
-async def test_unknown_reading_skips_the_interval_once(
+async def test_a_missing_reading_keeps_the_price_and_drops_only_the_kwh(
     hass, mock_entry, monkeypatch, caplog
 ) -> None:
     coordinator = make_coordinator(hass, mock_entry, monkeypatch)
@@ -194,11 +194,50 @@ async def test_unknown_reading_skips_the_interval_once(
     await poll(coordinator, monkeypatch, T0 + 3 * HOUR + timedelta(minutes=1), 16)
 
     month = coordinator.data.periods[PERIOD_CURRENT_MONTH]
-    assert month.intervals == 2  # the closed interval plus the running one
+    assert (
+        month.intervals == 4
+    )  # three closed, two of them unread, plus the running one
     assert month.kwh == 3.0
+    assert month.simple_average == PRICE  # every interval's price counts
     assert (
         caplog.text.count("No consumption reading") == 1
     )  # warned once, not per skipped interval
+
+
+async def test_a_missing_reading_still_counts_the_price(
+    hass, mock_entry, monkeypatch
+) -> None:
+    coordinator = make_coordinator(
+        hass, mock_entry, monkeypatch, source=FakeSource({T0: 0.10, T0 + HOUR: 0.50})
+    )
+
+    await poll(coordinator, monkeypatch, T0 + timedelta(minutes=1), 0)
+    await poll(coordinator, monkeypatch, T0 + HOUR + timedelta(minutes=1), "unknown")
+    await poll(coordinator, monkeypatch, T0 + 2 * HOUR + timedelta(minutes=1), 5)
+
+    month = coordinator.data.periods[PERIOD_CURRENT_MONTH]
+    # both prices count; one interval's kWh is unknown
+    assert month.simple_average == pytest.approx(0.30)
+    assert month.weighted_average is None  # no measured consumption yet
+
+
+async def test_a_meter_back_mid_interval_is_measured_from_its_first_reading(
+    hass, mock_entry, monkeypatch
+) -> None:
+    coordinator = make_coordinator(hass, mock_entry, monkeypatch)
+
+    await poll(coordinator, monkeypatch, T0 + timedelta(minutes=1), "unknown")
+    await poll(coordinator, monkeypatch, T0 + timedelta(minutes=30), 13)
+    await poll(coordinator, monkeypatch, T0 + timedelta(minutes=50), 15)
+
+    month = coordinator.data.periods[PERIOD_CURRENT_MONTH]
+    assert month.kwh == 2  # from 13, the meter's first reading
+
+    await poll(coordinator, monkeypatch, T0 + HOUR + timedelta(minutes=1), 16)
+
+    month = coordinator.data.periods[PERIOD_CURRENT_MONTH]
+    assert month.kwh == 3
+    assert month.intervals == 2  # the closed interval plus the running one
 
 
 async def test_missing_price_skips_the_interval(
@@ -310,7 +349,7 @@ async def test_a_clock_step_back_does_not_fold_an_interval_twice(
     assert day["sum_kwh"] == pytest.approx(1.0)
 
 
-async def test_unsupported_consumption_sensor_is_skipped_with_one_warning(
+async def test_an_unsupported_consumption_sensor_counts_only_the_price(
     hass, mock_entry, monkeypatch, caplog
 ) -> None:
     coordinator = make_coordinator(hass, mock_entry, monkeypatch, meter="other")
@@ -319,7 +358,8 @@ async def test_unsupported_consumption_sensor_is_skipped_with_one_warning(
     await poll(coordinator, monkeypatch, T0 + HOUR + timedelta(minutes=1), 2)
 
     month = coordinator.data.periods[PERIOD_CURRENT_MONTH]
-    assert month.intervals == 0  # no usable reading, not even a running interval
+    assert month.intervals == 1  # its price counts, its kWh is unknown
+    assert month.weighted_average is None
     assert caplog.text.count("No consumption reading") == 1
 
 
