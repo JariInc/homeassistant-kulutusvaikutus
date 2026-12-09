@@ -28,11 +28,12 @@ Kulutusvaikutteisia sähkösopimuksia ovat esim.:
 
 Tarkempi hintavertailu ja lisää vaihtoehtoja löytyvät sivulta [sahko.oik.ee](https://sahko.oik.ee/fi).
 
+<!-- ha-marketplace:exclude-start -->
 ## Asennus
 
 Integraatio asennetaan [Home Assistant Marketplacesta](https://www.home-assistant.io/integrations/marketplace/) omana repositoriona (*custom repository*), koska se ei ole Marketplacen oletusluettelossa.
 
-**Yhdellä napsautuksella:** [Avaa Kulutusvaikutus Marketplacessa](https://my.home-assistant.io/redirect/marketplace_repository/?owner=JariInc&repository=homeassistant-kulutusvaikutus&category=integration)
+[![Open your Home Assistant instance and open a repository in the Marketplace.](https://my.home-assistant.io/badges/marketplace_repository.svg)](https://my.home-assistant.io/redirect/marketplace_repository/?owner=JariInc&repository=homeassistant-kulutusvaikutus&category=integration)
 
 Tai käsin:
 
@@ -43,6 +44,7 @@ Tai käsin:
 5. Ota integraatio käyttöön: **Asetukset → Laitteet ja palvelut → Lisää integraatio → Kulutusvaikutus**, ja valitse pörssihinnan lähde, kulutussensori sekä jaksot.
 
 Vaatimukset: Home Assistant 2026.12 tai uudempi (`hacs.json` asettaa saman vähimmäisversion, joten Marketplace ei tarjoa asennusta vanhemmalle HA:lle).
+<!-- ha-marketplace:exclude-end -->
 
 ## Käyttöönotto
 
