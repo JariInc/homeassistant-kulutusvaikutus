@@ -1,6 +1,6 @@
 # Kulutusvaikutus – Home Assistant -integraatio
 
-![Coverage](https://codecov.io/gh/JariInc/homeassistant-kulutusvaikutus/branch/main/graph/badge.svg)
+![Coverage](https://coveralls.io/repos/github/JariInc/homeassistant-kulutusvaikutus/badge.svg?branch=main)
 ![Python 3.14+](https://img.shields.io/badge/python-3.14%2B-blue)
 ![Home Assistant 2026.12+](https://img.shields.io/badge/Home%20Assistant-2026.12%2B-blue)
 ![Dependencies](https://img.shields.io/badge/dynamic/toml?url=https%3A%2F%2Fraw.githubusercontent.com%2FJariInc%2Fhomeassistant-kulutusvaikutus%2Fmain%2Fpyproject.toml&query=%24.project.dependencies.length&label=dependencies&color=blue)
