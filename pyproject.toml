@@ -1,6 +1,6 @@
 [project]
 name = "homeassistant-kulutusvaikutus"
-version = "0.3.1"
+version = "0.3.2"
 description = "Home Assistant custom integration: Finnish electricity-contract kulutusvaikutus as sensors"
 license = "MIT"
 license-files = ["LICENSE"]
