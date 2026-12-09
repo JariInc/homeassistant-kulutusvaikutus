@@ -1,6 +1,9 @@
 {
   "domain": "kulutusvaikutus",
   "name": "Kulutusvaikutus",
+  "categories": [
+    "energy"
+  ],
   "codeowners": [
     "@JariInc"
   ],
