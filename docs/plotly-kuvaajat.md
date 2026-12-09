@@ -58,7 +58,10 @@ Kaikki kolme sarjaa ilmoittavat saman `unit_of_measurement`-arvon, jotta kortti 
 
 ## Kulutusvaikutuksen päivät (kuluva kuukausi)
 
-Pylväät näyttävät kuukauden päivien kulutusvaikutuksen ja viiva kuluvan kuukauden kulutusvaikutuksen. Kuvaaja näyttää vain kuluvan kalenterikuukauden: `hours_to_show: current_month` rajaa akselin kuun 1. päivästä nykyhetkeen, joten edellisen kuukauden luvut eivät mahdu mukaan.
+Pylväät näyttävät kuukauden päivien kulutusvaikutuksen ja viiva kuluvan kuukauden kulutusvaikutuksen. Akseli alkaa kuun 1. päivästä ja päättyy nykyhetkeen.
+
+- `hours_to_show: current_month` valitsee dataksi kuluvan kalenterikuukauden: edellisen kuukauden luvut eivät mahdu mukaan. Kortin oma `current_month` ulottuu kuitenkin kuun loppuun asti, joten tulevat päivät veisivät akselilta tilaa.
+- `layout.xaxis.range` rajaa näkyvän akselin kuun alusta nykyhetkeen. Se lasketaan `$ex`-lausekkeella, joten raja siirtyy eteenpäin kortin päivittyessä eikä kuukauden vaihtuessa tarvitse koskea kuvaajaan.
 
 ```yaml
 type: custom:plotly-graph
@@ -73,10 +76,7 @@ entities:
     type: bar
     unit_of_measurement: "€/kWh"
     marker:
-      color: "rgba(46, 160, 67, 0.5)"
-      line:
-        color: "#2ea043"
-        width: 1
+      color: "rgba(163, 113, 247, 0.35)"
   # Kuukauden kulutusvaikutus: kuukausianturin tallennettu historia.
   - entity: sensor.kulutusvaikutus_consumption_effect_current_month
     name: Kulutusvaikutus (kuukausi)
@@ -86,6 +86,10 @@ entities:
       width: 2
 layout:
   height: 400
+  xaxis:
+    range:
+      # Kuun 1. päivästä nykyhetkeen; pylväät ja viiva piirtyvät vain tälle välille.
+      $ex: "[new Date(new Date().getFullYear(), new Date().getMonth(), 1), new Date()]"
   yaxis:
     title:
       text: €/kWh
