@@ -213,10 +213,11 @@ def test_real_consumption_matches_the_bill(month: str) -> None:
     """Real metering data for one billing month adds up to the consumption on the bill."""
     expected = json.loads((FIXTURES / f"{month}.expected.json").read_text())
     consumption = load_consumption(FIXTURES / f"{month}.csv")
-    assert len(consumption) == 720
+    # 720 in September, 745 in October: its fall-back day has 25 hours
+    assert len(consumption) == expected["intervals"]
     assert {month_key(start) for start in consumption} == {expected["period"]}
     agg = aggregate(PriceRow(start, 0.0, kwh) for start, kwh in consumption.items())
-    assert agg.count == 720
+    assert agg.count == expected["intervals"]
     assert agg.sum_kwh == pytest.approx(expected["kwh"], abs=0.005)
 
 
