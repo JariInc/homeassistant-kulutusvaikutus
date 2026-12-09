@@ -54,7 +54,7 @@ Avaa *Asetukset → Laitteet ja palvelut → Lisää integraatio* ja hae *Kulutu
 |---|---|---|
 | Pörssihinnan lähde | `sahkotin.fi` (maksuton rajapinta ei-kaupalliseen käyttöön, Nord Pool -hinnat) tai oma Home Assistant -sensori (`€/kWh`) | `sahkotin.fi` |
 | Pörssihintasensori | Oma hintasensori (`€/kWh`); pakollinen, kun lähteeksi on valittu sensori | – |
-| Kulutussensori | Kumulatiivinen energiamittari (`kWh` / `Wh`, `device_class: energy`) | – |
+| Kulutussensori | Kumulatiivinen energiamittari (`kWh` / `Wh` / `MWh`, yleensä `device_class: energy`) | – |
 | Hinnan tarkkuus | Tuntihinta tai varttihinta (15 min) | Tuntihinta |
 | Hinnan yksikkö | Näyttääkö hintasensorit arvot euroina (`€/kWh`) vai sentteinä (`c/kWh`) kilowattitunnilta; sama yksikkö koskee myös anturien hintatietoja | `€/kWh` |
 | Hinnat sisältävät ALV:n | Lisää `sahkotin.fi`-hintoihin 25,5 %:n arvonlisäveron, jolloin luvut vastaavat kuluttajan sähkölaskua | Kyllä |
@@ -123,12 +123,6 @@ uv run pytest
 uv run ruff check . && uv run ruff format --check .
 uv run ty check
 ```
-
-## Versiointi ja julkaisu
-
-1. Päivitä `version`-kenttä tiedostossa `custom_components/kulutusvaikutus/manifest.json` (semver) ja sama versio tiedostoon `pyproject.toml`, jotta versiot pysyvät samoina.
-2. Yhdistä muutos `main`-haaraan. CI suorittaa yksikkötestit (100 %:n haarakattavuusvaatimus), tietoturva-auditoinnin, linttauksen, tyyppitarkistuksen ja hassfest-validoinnin.
-3. Puske versiotagi `v<versio>`: julkaisuputki ajaa tarkistukset uudelleen, paketoi `custom_components/kulutusvaikutus`-hakemiston zip-tiedostoksi ja julkaisee GitHub-releasen, josta Marketplace asentaa integraation. Muutokset tuodaan pull requesteina, joten GitHub kokoaa julkaisun muutoslistan automaattisesti yhdistetyistä pull requesteista.
 
 ## Tietolähde ja lisenssi
 

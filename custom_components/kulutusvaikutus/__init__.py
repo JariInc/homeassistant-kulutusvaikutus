@@ -50,7 +50,7 @@ def _require_usable_sensors(
     kind = ConsumptionTracker(hass, entity_id).kind
     if kind is None:
         raise ConfigEntryNotReady(
-            f"Waiting for {entity_id} to be an energy (kWh or Wh) sensor"
+            f"Waiting for {entity_id} to be an energy (kWh, Wh or MWh) sensor"
         )
 
 
