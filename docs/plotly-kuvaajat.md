@@ -1,6 +1,6 @@
 # Plotly-kuvaajat
 
-Kaksi valmista kuvaajaa: reaaliaikainen hintakuvaaja ja kuukauden päivittäiset kustannukset. Molemmat käyttävät [Plotly Graph Card](https://github.com/dbuezas/lovelace-plotly-graph-card) -korttia; asenna se Home Assistant Marketplacesta (haku: *Plotly Graph Card*) tai kortin oman ohjeen mukaan.
+Kolme valmista kuvaajaa: reaaliaikainen hintakuvaaja, kulutusvaikutuksen päivät ja kuukausikustannukset. Kaikki käyttävät [Plotly Graph Card](https://github.com/dbuezas/lovelace-plotly-graph-card) -korttia; asenna se Home Assistant Marketplacesta (haku: *Plotly Graph Card*) tai kortin oman ohjeen mukaan.
 
 ## Reaaliaikainen kuvaaja (7 vrk)
 
@@ -55,6 +55,63 @@ config:
 | Kulutusvaikutus | `sensor.kulutusvaikutus_consumption_effect_current_month` | `fill: tozeroy` näyttää alijäämän nollaviivan alapuolella (säästö) ja ylijäämän yläpuolella (lisäkulu). |
 
 Kaikki kolme sarjaa ilmoittavat saman `unit_of_measurement`-arvon, jotta kortti piirtää ne samalle akselille. Jos hinnan yksikkö on asetuksissa `c/kWh`, vaihda myös nämä arvot.
+
+## Kulutusvaikutuksen päivät (kuluva kuukausi)
+
+Pylväät näyttävät kuukauden päivien kulutusvaikutuksen ja viiva kuluvan kuukauden kulutusvaikutuksen. Akseli alkaa kuun 1. päivästä ja päättyy nykyhetkeen.
+
+- `hours_to_show: current_month` valitsee dataksi kuluvan kalenterikuukauden: edellisen kuukauden luvut eivät mahdu mukaan. Kortin oma `current_month` ulottuu kuitenkin kuun loppuun asti, joten tulevat päivät veisivät akselilta tilaa.
+- `layout.xaxis.range` rajaa näkyvän akselin kuun alusta nykyhetkeen. Se lasketaan `$ex`-lausekkeella, joten raja siirtyy eteenpäin kortin päivittyessä eikä kuukauden vaihtuessa tarvitse koskea kuvaajaan. `$ex` kirjoitetaan `range`-avaimen arvoksi (`range: $ex ...`), ei sen alaiseksi avaimeksi – muuten kortti jättää lausekkeen arvioimatta ja piirtää koko kuukauden.
+
+```yaml
+type: custom:plotly-graph
+hours_to_show: current_month
+refresh_interval: 600
+entities:
+  # Päivän kulutusvaikutus: päiväanturin päiväkohtaiset pitkän aikavälin tilastot.
+  - entity: sensor.kulutusvaikutus_consumption_effect_current_day
+    name: Kulutusvaikutus (päivä)
+    statistic: mean
+    period: day
+    type: bar
+    unit_of_measurement: "€/kWh"
+    marker:
+      color: "rgba(163, 113, 247, 0.35)"
+  # Kuukauden kulutusvaikutus: kuukausianturin tallennettu historia.
+  - entity: sensor.kulutusvaikutus_consumption_effect_current_month
+    name: Kulutusvaikutus (kuukausi)
+    unit_of_measurement: "€/kWh"
+    line:
+      color: "#2ea043"
+      width: 2
+layout:
+  height: 400
+  xaxis:
+    # Kuun 1. päivästä nykyhetkeen; pylväät ja viiva piirtyvät vain tälle välille.
+    range: >-
+      $ex [new Date(new Date().getFullYear(), new Date().getMonth(), 1), new Date()]
+  yaxis:
+    title:
+      text: €/kWh
+    zeroline: true
+  legend:
+    orientation: h
+  hovermode: x unified
+config:
+  scrollZoom: false
+```
+
+### Mistä sarjat tulevat
+
+| Sarja | Lähde | Huom |
+|---|---|---|
+| Kulutusvaikutus (päivä) | `sensor.kulutusvaikutus_consumption_effect_current_day` -anturin pitkän aikavälin tilastot (`statistic: mean`, `period: day`) | Pylväs on päivän *keskiarvo* päiväanturin juoksevasta arvosta, ei päivän viimeinen luku. Tilastot säilyvät `recorder`in siivouksesta riippumatta. |
+| Kulutusvaikutus (kuukausi) | `sensor.kulutusvaikutus_consumption_effect_current_month` | Kuvaajan viiva on anturin tallennettu historia, joten se kertoo miten kuukauden arvo on kehittynyt. |
+
+- Molemmat sarjat ovat samassa yksikössä kuin anturit (`€/kWh` tai `c/kWh`), joten ne mahtuvat samalle akselille. Jos yksikkö on `c/kWh`, vaihda `unit_of_measurement` ja akselin otsikko.
+- Kuluvan päivän pylväs on kesken päivää osittainen: se on päivän tähänastinen keskiarvo ja tarkentuu päivän edetessä. Aiempien päivien pylväät ovat lopullisia.
+- Kuukausiviiva tulee `recorder`ista, jonka oletussäilytys on 10 päivää: oletusasetuksilla viiva alkaa noin 10 päivän takaa, vaikka pylväät näkyvät koko kuukaudelta. Pidempi historia vaatii `recorder`-asetusten muuttamista (esim. `purge_keep_days`).
+- Kuukausiviiva nollautuu kuun 1. päivänä, joten kuun vaihteessa sekä pylväät että viiva alkavat alusta.
 
 ## Kuukausikustannukset (12 kk)
 
@@ -114,7 +171,7 @@ config:
 
 1. Tarkista attribuutti: *Kehittäjätyökalut → Tila* → `sensor.kulutusvaikutus_weighted_average_price_current_month` → `monthly`. Tyhjä lista tarkoittaa, ettei yhtään kuukautta ole vielä päättynyt integraation käyttöönoton jälkeen – ensimmäinen pylväs ilmestyy kuun vaihtuessa. Jos integraatio on ollut käynnissä yli kuukauden, kyse on asetuksesta.
 2. Selaimen konsoli (**F12**) kertoo, jos `$ex`-lausekkeessa on kirjoitusvirhe tai anturin nimi on väärä (`undefined.attributes`).
-3. Tarkista anturin nimi omasta Home Assistantista: suomenkielisessä asennuksessa se on `sensor.kulutusvaikutus_painotettu_keskihinta_kuluva_kuukausi`.
+3. Tarkista anturin nimi omasta Home Assistantista: entiteettitunnukset ovat englanniksi kaikilla kieliasetuksilla (esim. `sensor.kulutusvaikutus_weighted_average_price_current_month`), mutta näyttönimi on kieliasetuksen mukainen.
 
 ## Yleiset huomiot
 
