@@ -37,7 +37,7 @@ _LOGGER = logging.getLogger(__name__)
 SAHKOTIN_URL = "https://sahkotin.fi/prices"
 _PRICE_STORE_VERSION = 1
 _RETENTION = timedelta(days=60)
-# Prices are fetched through the end of tomorrow; day-ahead data arrives around 14:00 EET.
+# Every fetch reaches 48 h ahead; day-ahead data arrives around 14:00 EET and the API returns only what exists.
 FETCH_AHEAD = timedelta(days=2)
 _BACKOFF_START = timedelta(seconds=30)
 _BACKOFF_CAP = timedelta(minutes=15)
@@ -144,7 +144,7 @@ class SahkotinSource:
         """The cache is the truth; there is nothing to sample."""
 
     async def async_prefetch(self, now: datetime) -> None:
-        """Fetch whatever is missing up to the end of tomorrow."""
+        """Fetch whatever is missing within the fetch-ahead window."""
         start = interval_start(now, self._resolution)
         end = now + FETCH_AHEAD
         async with self._lock:

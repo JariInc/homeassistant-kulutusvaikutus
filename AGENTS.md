@@ -1,6 +1,6 @@
 # AGENTS.md — Kulutusvaikutus
 
-This file + `ARCHITECTURE.md` are the complete working contract for agents: how to build, test and ship. There is no separate project spec file — use these two docs as the source of truth.
+This file + `ARCHITECTURE.md` are the complete working contract for agents: how to build, test and ship. There is no separate project spec file — use these two docs as the source of truth, and do not add one.
 
 ## What it is
 
@@ -13,7 +13,8 @@ Kulutusvaikutus = simple average spot price subtracted from the consumption-weig
 Full detail in `ARCHITECTURE.md`. If unsure, prefer the behavior below.
 
 - **Definition:** `kulutusvaikutus = consumption-weighted average spot price − average spot price` per period, in €/kWh, signed as on the bill (negative = credit). Billing period is a full calendar month, resetting on the 1st (Europe/Helsinki).
-- **Sensors (per period):** consumption effect + consumption-weighted average price. Periods: current day and current month (always) plus configurable last 7/14/30/60 days (default additional period: 30).
+- **Sensors (per period):** consumption effect + consumption-weighted average price. Periods: current day and current month (always) plus configurable last 7/14/30/60 days (default additional period: 30). All entities sit on one device per entry.
+- **Effective price (opt-in):** contract base price (perushinta) + the current month's effect, one sensor for the billing month (`ARCHITECTURE.md` §11.20).
 - **Cheap electricity:** a boolean only, `true` when the current spot price < the tracking period's weighted average (`ARCHITECTURE.md` §11.8).
 - **Spot price:** either a user-supplied HA sensor (numeric state, €/kWh) or fetched from [sahkotin.fi](https://sahkotin.fi/api) (fetch all available data, cache it, exponential backoff to 15 min, fetch tomorrow after 15:00 EET).
 - **Config options:** spot source (sensor vs. sahkotin.fi), price resolution (1h vs. 15min), price unit (`eur` €/kWh vs. `cent` c/kWh, display only), VAT basis (incl. 25.5 % by default), additional periods, tracking period (one of additional or current month), update trigger (`realtime` / `1wh` / `10wh` / `100wh` / `1kwh` / `price_period`; a price-period turn always refreshes; the running interval shows as a provisional row).
@@ -38,10 +39,10 @@ Full detail in `ARCHITECTURE.md`. If unsure, prefer the behavior below.
 - Config via `config_flow.py` (UI). Validate in the flow; `async_setup_entry` trusts the stored entry.
 - State lives in `entry.runtime_data`; persist only what must survive restart (the price cache and the daily sums, both via `Store`).
 - Type everything: config entries, coordinator data, dataclasses for rows (timestamp, price, kWh).
-- Efficient math: O(n) incremental aggregation per interval. No re-reading of full history on a refresh. Raspberry-Pi efficiency is a hard constraint.
+- Efficient math: O(1) per folded interval, O(days) per refresh over the ≤ ~400 retained day records. No re-reading of full history on a refresh. Raspberry-Pi efficiency is a hard constraint.
 - Timezone: `Europe/Helsinki`. Billing period = calendar month, reset on the 1st. Handle DST explicitly.
 - Terminology: **Home Assistant Marketplace**, not HACS — HACS is the old name of the same store, so docs, README, translations and PR text say *Marketplace*. The release asset keeps its `hacs.json` filename; that is the file format the Marketplace reads.
-- Markdown docs (`README.md`, `docs/`, `ARCHITECTURE.md`): write formulas with GitHub's math extension — `$...$` inline and `$$...$$` blocks in KaTeX/MathJax syntax (`\frac`, `\sum`, `\begin{aligned}`, `\text{}`), not ASCII formulas or `text` code blocks. Code spans stay for what is literal: entity ids, attribute names, units and YAML.
+- Markdown docs (`README.md`, `docs/`, `ARCHITECTURE.md`): write a multi-term formula with GitHub's math extension — `$...$` inline and `$$...$$` blocks in KaTeX/MathJax syntax (`\frac`, `\sum`, `\begin{aligned}`, `\text{}`), not ASCII formulas or `text` code blocks. A one-line relation (`a = b + c`) may stay a code span. Code spans stay for what is literal: entity ids, attribute names, units and YAML.
 
 ## Layout — see `ARCHITECTURE.md` §3 for responsibilities
 
@@ -76,7 +77,7 @@ tests/
 
 ```bash
 uv sync
-uv run pytest --cov=custom_components/kulutusvaikutus --cov-fail-under=100
+uv run pytest  # coverage gate and report are in pyproject's addopts
 uv run ruff check . && uv run ruff format --check .
 uv run ty check
 uv run pip-audit
@@ -88,7 +89,7 @@ docker run --rm --security-opt label=disable -v "$PWD:/github/workspace" ghcr.io
 ## Testing rules
 
 - Unit tests must cover every branch (100% coverage gate).
-- **Validation tests use real data:** one triplet per billing month in `tests/fixtures/` — `<month>.csv` (hourly consumption, Datahub export: `Start Time;Quantity`), `<month>.prices.csv` (`timestamp,price` in €/kWh, provenance of real prices in the expected file) and `<month>.expected.json` (the bill's `kwh`, the month's `intervals` — 745 in a month with a fall-back day — `simple_average`, `weighted_average`, `effect`). `test_calculation.py` picks every `*.expected.json` up automatically; a missing prices file skips only the price test. Do not replace real-data tests with synthetic-only ones.
+- **Validation tests use real data:** one triplet per billing month in `tests/fixtures/` — `realdata-<YYYY-MM>.csv` (hourly consumption, Datahub export: `Start Time;Quantity`, decimal comma), `realdata-<YYYY-MM>.prices.csv` (`timestamp,price` in €/kWh, provenance of real prices in the expected file) and `realdata-<YYYY-MM>.expected.json` (the bill's `kwh`, the month's `intervals` — 745 in a month with a fall-back day — `simple_average`, `weighted_average`, `effect`). `test_calculation.py` picks every `*.expected.json` up automatically; a missing prices file skips only the price test. Do not replace real-data tests with synthetic-only ones.
 - HA tests use the `hass` / `enable_custom_integrations` fixtures from `pytest-homeassistant-custom-component`. Drive the coordinator like production does: patch `homeassistant.util.dt.utcnow`, publish the consumption sensor's state and refresh (helpers `poll()` / `make_coordinator()` / `FakeSource` in `tests/test_coordinator.py`); mock sahkotin.fi with `aioclient_mock` (first registration wins; recent dates, the client trims prices older than 60 days). The `Store` works in memory within a test but HA's delayed save never fires under `async_fire_time_changed`: call `coordinator.async_flush()` to persist before a cold-start check. HA's own setup-retry never completes in the harness: test `ConfigEntryNotReady` by removing and re-adding the entry.
 - Mock `aiohttp` and HA `Store`; test backoff timings with a fake clock, not real sleeps.
 - Test DST boundaries (March/October), month rollover, 15-min and hourly resolution, empty/zero-consumption windows.
@@ -102,7 +103,7 @@ docker run --rm --security-opt label=disable -v "$PWD:/github/workspace" ghcr.io
 - The **PR title is the release-note line**: write it as an imperative summary ("Add a current-day sensor"), not "Fixed stuff". Label the PR `enhancement`, `bug`, `documentation` or `dependencies` so `.github/release.yml` groups it; an unlabelled PR falls into "Other".
 - The **PR body carries the closing keyword** — `Fixes #<n>`, one per line for several issues — so the squash-merge closes each issue and links it to the release. Never close an issue by hand when the PR that fixes it lacks the keyword; edit the PR body instead. `gh pr merge --squash` keeps the body's keywords in the commit message.
 - **Never publish a release or push a version tag unless the maintainer asks for it in the current request.** Opening and merging pull requests is fine; tagging, `gh release create`, re-uploading release assets and similar release actions need an explicit ask each time.
-- Release (only on request): bump `version` in **both** `custom_components/kulutusvaikutus/manifest.json` (the one the tag is checked against and the Marketplace reads) and `pyproject.toml` (PEP 621 requires `project.version`; keeping the two in step stops them drifting), merge, push a tag `v<version>`. `.github/workflows/release.yml` re-runs the CI gate (as a reusable workflow), refuses a tag that does not match the manifest, zips `custom_components/kulutusvaikutus` (the release asset named in `hacs.json`) and publishes the GitHub release with GitHub's automatically generated notes (`.github/release.yml` groups the merged pull requests by label; the notes never include direct commits, which is why every change goes through a PR). MIT licensed.
+- Release (only on request): bump `version` in **both** `custom_components/kulutusvaikutus/manifest.json` (the one the tag is checked against and the Marketplace reads) and `pyproject.toml` (PEP 621 requires `project.version`; keeping the two in step stops them drifting), run `uv lock` (the lockfile records the project version, and CI's `uv sync --locked` fails without it), merge, push a tag `v<version>`. `.github/workflows/release.yml` re-runs the CI gate (as a reusable workflow), refuses a tag that does not match the manifest, zips `custom_components/kulutusvaikutus` (the release asset named in `hacs.json`) and publishes the GitHub release with GitHub's automatically generated notes (`.github/release.yml` groups the merged pull requests by label; the notes never include direct commits, which is why every change goes through a PR). MIT licensed.
 - Never merge with red CI or <100% coverage.
 
 ## Guardrails
@@ -112,4 +113,3 @@ docker run --rm --security-opt label=disable -v "$PWD:/github/workspace" ghcr.io
 - When a piece of functionality is removed, delete it completely: no dead code, branches, config keys, translation strings, tests or docs may mention it afterwards (`grep -rni` the feature's name across `custom_components/`, `tests/`, `README.md` and `ARCHITECTURE.md`), and revise the matching `ARCHITECTURE.md` §11 decision instead of leaving the old one standing.
 - Do not do file or network I/O in `calculation.py`.
 - When a requirement in the summary above is ambiguous, implement the confirmed decision from `ARCHITECTURE.md` §11 (or the simplest HA-idiomatic option if none applies), and note the assumption in the PR.
-- No separate project-spec file exists; `AGENTS.md` + `ARCHITECTURE.md` together are the complete spec. Do not add or expect one.
