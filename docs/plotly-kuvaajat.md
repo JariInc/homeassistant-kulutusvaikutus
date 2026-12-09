@@ -61,7 +61,7 @@ Kaikki kolme sarjaa ilmoittavat saman `unit_of_measurement`-arvon, jotta kortti 
 Pylväät näyttävät kuukauden päivien kulutusvaikutuksen ja viiva kuluvan kuukauden kulutusvaikutuksen. Akseli alkaa kuun 1. päivästä ja päättyy nykyhetkeen.
 
 - `hours_to_show: current_month` valitsee dataksi kuluvan kalenterikuukauden: edellisen kuukauden luvut eivät mahdu mukaan. Kortin oma `current_month` ulottuu kuitenkin kuun loppuun asti, joten tulevat päivät veisivät akselilta tilaa.
-- `layout.xaxis.range` rajaa näkyvän akselin kuun alusta nykyhetkeen. Se lasketaan `$ex`-lausekkeella, joten raja siirtyy eteenpäin kortin päivittyessä eikä kuukauden vaihtuessa tarvitse koskea kuvaajaan.
+- `layout.xaxis.range` rajaa näkyvän akselin kuun alusta nykyhetkeen. Se lasketaan `$ex`-lausekkeella, joten raja siirtyy eteenpäin kortin päivittyessä eikä kuukauden vaihtuessa tarvitse koskea kuvaajaan. `$ex` kirjoitetaan `range`-avaimen arvoksi (`range: $ex ...`), ei sen alaiseksi avaimeksi – muuten kortti jättää lausekkeen arvioimatta ja piirtää koko kuukauden.
 
 ```yaml
 type: custom:plotly-graph
@@ -87,9 +87,9 @@ entities:
 layout:
   height: 400
   xaxis:
-    range:
-      # Kuun 1. päivästä nykyhetkeen; pylväät ja viiva piirtyvät vain tälle välille.
-      $ex: "[new Date(new Date().getFullYear(), new Date().getMonth(), 1), new Date()]"
+    # Kuun 1. päivästä nykyhetkeen; pylväät ja viiva piirtyvät vain tälle välille.
+    range: >-
+      $ex [new Date(new Date().getFullYear(), new Date().getMonth(), 1), new Date()]
   yaxis:
     title:
       text: €/kWh
