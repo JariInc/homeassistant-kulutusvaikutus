@@ -14,10 +14,8 @@ concurrency:
 jobs:
   test:
     runs-on: ubuntu-latest
-    # id-token: write lets Codecov authenticate with OIDC instead of a stored token.
     permissions:
       contents: read
-      id-token: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
@@ -25,11 +23,16 @@ jobs:
           enable-cache: true
       - run: uv sync --locked
       - run: uv run pytest --cov-report=xml
-      # A tag run enters through workflow_call, so only push/PR runs report to Codecov.
+      # A tag run enters through workflow_call, so only push/PR runs report to Coveralls.
+      # The action passes the workflow token as the repo token, which Coveralls accepts for
+      # a public repository; no secret. base-path turns the XML's bare filenames
+      # (__init__.py) into repository paths (custom_components/kulutusvaikutus/__init__.py).
       - if: github.event_name != 'workflow_call'
-        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
+        uses: coverallsapp/github-action@8d6379e14d29928660c4ba802d8e85393440b329 # v2
         with:
-          use_oidc: true
+          file: coverage.xml
+          format: cobertura
+          base-path: custom_components/kulutusvaikutus
       - run: uv run pip-audit
       - run: uv run ruff check .
       - run: uv run ruff format --check .
