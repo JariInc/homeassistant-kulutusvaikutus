@@ -771,23 +771,61 @@ async def test_the_price_basis_survives_a_restart(
     assert restarted._days.keys() == coordinator._days.keys()
 
 
-async def test_a_changed_vat_basis_starts_the_sums_over(
+@pytest.mark.parametrize(
+    ("stored_vat", "vat", "factor"),
+    [(True, False, 1 / 1.255), (False, True, 1.255)],
+)
+async def test_a_changed_vat_basis_rescales_the_sums(
+    hass, mock_entry, monkeypatch, caplog, stored_vat, vat, factor
+) -> None:
+    """VAT-inclusive prices are the ex-VAT ones times 1.255, so the days are kept, rescaled, with one warning."""
+    caplog.set_level(logging.WARNING, logger=LOGGER)
+    coordinator = make_coordinator(
+        hass, mock_entry, monkeypatch, **{CONF_VAT: stored_vat}
+    )
+    await poll(coordinator, monkeypatch, T0 + timedelta(minutes=1), 0)
+    await poll(coordinator, monkeypatch, T0 + HOUR + timedelta(minutes=1), 2)
+    await coordinator.async_flush()
+    folded = next(iter(coordinator._days.values())).aggregator
+
+    restarted = make_coordinator(hass, mock_entry, monkeypatch, **{CONF_VAT: vat})
+    await restarted.async_load()
+
+    loaded = next(iter(restarted._days.values())).aggregator
+    assert loaded.sum_price == pytest.approx(folded.sum_price * factor)
+    assert loaded.sum_price_kwh == pytest.approx(folded.sum_price_kwh * factor)
+    assert (loaded.sum_kwh, loaded.count) == (folded.sum_kwh, folded.count)
+    warnings = [record for record in caplog.records if record.name == LOGGER]
+    assert len(warnings) == 1  # one warning per load, not per day
+    assert warnings[0].levelno == logging.WARNING
+
+
+async def test_a_sensor_source_keeps_its_sums_when_the_vat_switch_flips(
     hass, mock_entry, monkeypatch, caplog
 ) -> None:
-    """VAT-inclusive and ex-VAT rows cannot be summed, so the days are dropped with one warning."""
+    """The VAT switch never touches a user's price sensor, so it must not touch its stored sums either."""
     caplog.set_level(logging.WARNING, logger=LOGGER)
+    mock_entry.add_to_hass(hass)
+    hass.config_entries.async_update_entry(
+        mock_entry,
+        data={
+            CONF_SPOT_SOURCE: SPOT_SOURCE_SENSOR,
+            CONF_SPOT_ENTITY_ID: "sensor.spot",
+            CONF_CONSUMPTION_ENTITY_ID: "sensor.meter",
+        },
+    )
     coordinator = make_coordinator(hass, mock_entry, monkeypatch)
     await poll(coordinator, monkeypatch, T0 + timedelta(minutes=1), 0)
     await poll(coordinator, monkeypatch, T0 + HOUR + timedelta(minutes=1), 2)
     await coordinator.async_flush()
+    folded = next(iter(coordinator._days.values())).aggregator
 
     restarted = make_coordinator(hass, mock_entry, monkeypatch, **{CONF_VAT: False})
     await restarted.async_load()
 
-    assert restarted._days == {}
-    warnings = [record for record in caplog.records if record.name == LOGGER]
-    assert len(warnings) == 1  # one warning per load, not per day
-    assert warnings[0].levelno == logging.WARNING
+    loaded = next(iter(restarted._days.values())).aggregator
+    assert loaded == folded  # same sums, no rescale, no warning
+    assert not [record for record in caplog.records if record.name == LOGGER]
 
 
 async def test_a_changed_resolution_starts_the_sums_over(

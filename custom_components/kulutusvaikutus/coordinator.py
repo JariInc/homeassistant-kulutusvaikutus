@@ -61,6 +61,8 @@ _ARCHIVE_MONTHS = 12
 _MIN_REFRESH_GAP = timedelta(seconds=1)
 # Coalesces the folds of a catch-up burst into one write of the whole sums file.
 _SAVE_DELAY_SECONDS = 15
+# sahkotin.fi's `vat` flag multiplies the price by 25.5 % Finnish VAT.
+_VAT_FACTOR = 1.255
 
 
 def _months_ago(today: date, months: int) -> date:
@@ -279,29 +281,35 @@ class KulutusvaikutusCoordinator(DataUpdateCoordinator[KulutusvaikutusData]):
         )
 
     async def async_load(self) -> None:
-        """Rehydrate the daily sums saved before the last restart."""
+        """Rehydrate the daily sums saved before the last restart, rescaled when only the VAT basis changed."""
         if self._loaded:
             return
         self._loaded = True
         state = await self._store.async_load()
-        if state is not None and (
-            state.get("resolution", self._resolution.value) != self._resolution.value
-            or state.get("vat", self.entry.options[CONF_VAT])
-            != self.entry.options[CONF_VAT]
-        ):
-            # Rows from another basis cannot be summed: a quarter-hour day counts four
-            # times in the simple average and VAT in/out prices differ.
+        if state is None:
+            return
+        if state.get("resolution", self._resolution.value) != self._resolution.value:
+            # A quarter-hour day counts four times in the simple average: such rows cannot be summed.
             _LOGGER.warning(
-                "Price resolution or VAT basis changed (resolution %s, VAT %s); all stored day sums (current and previous month, monthly history) are discarded",
+                "Price resolution changed (%s); all stored day sums (current and previous month, monthly history) are discarded",
                 self._resolution.value,
-                self.entry.options[CONF_VAT],
             )
             return
-        for stored in (state or {}).get("days", []):
+        # VAT-inclusive prices are the ex-VAT ones times 1.255, so a VAT change keeps the sums.
+        scale = self._price_factor(self.entry.options[CONF_VAT]) / self._price_factor(
+            state.get("vat", self.entry.options[CONF_VAT])
+        )
+        if scale != 1.0:
+            _LOGGER.warning(
+                "VAT basis changed (VAT %s); the stored day sums are rescaled by %.3f",
+                self.entry.options[CONF_VAT],
+                scale,
+            )
+        for stored in state["days"]:
             self._days[date.fromisoformat(stored["day"])] = DaySums(
                 PeriodAggregator(
-                    stored["sum_price"],
-                    stored["sum_price_kwh"],
+                    stored["sum_price"] * scale,
+                    stored["sum_price_kwh"] * scale,
                     stored["sum_kwh"],
                     stored["count"],
                 ),
@@ -309,6 +317,12 @@ class KulutusvaikutusCoordinator(DataUpdateCoordinator[KulutusvaikutusData]):
                 if stored["last"] is not None
                 else None,
             )
+
+    def _price_factor(self, vat: bool) -> float:
+        """What the prices were multiplied by when summed: sahkotin.fi adds VAT when selected, a user's price sensor never does."""
+        if vat and self.entry.data[CONF_SPOT_SOURCE] == SPOT_SOURCE_SAHKOTIN:
+            return _VAT_FACTOR
+        return 1.0
 
     async def async_start(self) -> None:
         """Fetch missing prices, then refresh on the meter, the price sensor and every period turn."""
