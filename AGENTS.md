@@ -27,7 +27,7 @@ Full detail in `ARCHITECTURE.md`. If unsure, prefer the behavior below.
 - **Tests:** `pytest` + `pytest-asyncio` (HA style). **100% unit coverage required** — no new code without tests.
 - **Lint/format:** `ruff` (`uv run ruff check .` and `ruff format --check .`).
 - **Audit:** `uv run pip-audit` in CI.
-- **HA tooling:** `hassfest` must pass. Follow HA developer docs: https://developers.home-assistant.io/
+- **HA tooling:** `hassfest` and the HACS action (`hacs/action` in `validate.yml`, the catalog's own checks) must pass, without `ignore`. Follow HA developer docs: https://developers.home-assistant.io/
 - **HA API facts (2026.10+):** config-flow schemas use `probatio`, not `voluptuous`; `async_setup_entry` returns `bool`; the test harness `pytest-homeassistant-custom-component` pins the HA release tests run against (currently 2026.10.4, with a Pillow override for pip-audit), while the integration targets 2026.12.
 
 ## Code conventions
@@ -66,7 +66,8 @@ tests/
   test_config_flow.py  # UI flows
   test_init.py         # setup, unload, migration
   test_translations.py # strings.json vs every locale
-.github/workflows/ci.yml
+.github/workflows/ci.yml         # tests, audit, lint, type check, hassfest
+.github/workflows/validate.yml   # hacs/action, the checks the catalog review runs
 ```
 
 `calculation.py` has **no HA imports** so it is unit-testable without a running HA.
@@ -95,7 +96,7 @@ docker run --rm --security-opt label=disable -v "$PWD:/github/workspace" ghcr.io
 
 ## CI / release
 
-- GitHub Actions on every push/PR: tests → audit → lint → type check → hassfest. The test job uploads `coverage.xml` to Codecov with OIDC (`id-token: write`, no stored token), which feeds the dynamic coverage badge in `README.md`; the release gate skips the upload.
+- GitHub Actions on every push/PR: tests → audit → lint → type check → hassfest, plus the HACS action (`validate.yml`, also nightly). The test job uploads `coverage.xml` to Codecov with OIDC (`id-token: write`, no stored token), which feeds the dynamic coverage badge in `README.md`; the release gate skips the upload.
 - Dependabot (`.github/dependabot.yml`) opens weekly PRs for pinned Actions and for the uv dev toolchain (HA test harness grouped separately from lint/type tooling); CI gates them like any PR.
 - **Every change lands as a pull request into `main`; do not push commits straight to `main`.** Branch from `main`, push the branch, `gh pr create`, wait for green CI, then squash-merge. GitHub's automatic release notes list exactly the pull requests merged since the previous tag, so a direct commit would be invisible in them.
 - The **PR title is the release-note line**: write it as an imperative summary ("Add a current-day sensor"), not "Fixed stuff". Label the PR `enhancement`, `bug`, `documentation` or `dependencies` so `.github/release.yml` groups it; an unlabelled PR falls into "Other".
