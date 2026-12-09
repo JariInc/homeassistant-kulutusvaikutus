@@ -14,7 +14,10 @@ from custom_components.kulutusvaikutus.const import (
     LEGACY_INTERVAL_TRIGGER,
     SPOT_SOURCE_SAHKOTIN,
 )
-from custom_components.kulutusvaikutus.coordinator import KulutusvaikutusRuntimeData
+from custom_components.kulutusvaikutus.coordinator import (
+    KulutusvaikutusRuntimeData,
+    sums_store,
+)
 from custom_components.kulutusvaikutus.prices import SAHKOTIN_URL
 from tests.conftest import MOCK_OPTIONS
 from tests.test_coordinator import set_meter
@@ -160,3 +163,22 @@ async def test_a_current_entry_is_not_migrated_again(hass, mock_entry) -> None:
 
     assert await async_migrate_entry(hass, mock_entry)
     assert dict(mock_entry.options) == MOCK_OPTIONS
+
+
+async def test_removing_the_entry_deletes_its_stored_day_sums(
+    hass, mock_entry, aioclient_mock
+) -> None:
+    aioclient_mock.get(SAHKOTIN_URL, json={"prices": []})
+    set_meter(hass, "energy")
+    mock_entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(mock_entry.entry_id)
+    await hass.async_block_till_done()
+    coordinator = mock_entry.runtime_data.coordinator
+    await coordinator.async_flush()
+    store = sums_store(hass, mock_entry.entry_id)
+    assert await store.async_load() is not None
+
+    assert await hass.config_entries.async_remove(mock_entry.entry_id)
+
+    # A fresh store, as after a restart, finds nothing; the one already loaded keeps its copy.
+    assert await sums_store(hass, mock_entry.entry_id).async_load() is None
