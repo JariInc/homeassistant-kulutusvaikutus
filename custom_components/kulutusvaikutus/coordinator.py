@@ -260,6 +260,7 @@ class KulutusvaikutusCoordinator(DataUpdateCoordinator[KulutusvaikutusData]):
         self._unsub_boundary: Callable[[], None] | None = None
         self._unsub_consumption: Callable[[], None] | None = None
         self._unsub_price: Callable[[], None] | None = None
+        self._unsub_deferred: Callable[[], None] | None = None
         self._warned: set[str] = set()
         self._days: dict[date, DaySums] = {}
         self._loaded = False
@@ -353,6 +354,13 @@ class KulutusvaikutusCoordinator(DataUpdateCoordinator[KulutusvaikutusData]):
         if self._unsub_price is not None:
             self._unsub_price()
             self._unsub_price = None
+        self._cancel_deferred_refresh()
+
+    def _cancel_deferred_refresh(self) -> None:
+        """Cancel a coalesced meter refresh, if one is waiting."""
+        if self._unsub_deferred is not None:
+            self._unsub_deferred()
+            self._unsub_deferred = None
 
     async def _async_consumption_changed(
         self, _event: Event[EventStateChangedData]
@@ -373,7 +381,18 @@ class KulutusvaikutusCoordinator(DataUpdateCoordinator[KulutusvaikutusData]):
             self._last_refresh is not None
             and now - self._last_refresh < _MIN_REFRESH_GAP
         ):
+            if self._unsub_deferred is None:
+                self._unsub_deferred = async_track_point_in_utc_time(
+                    self.hass,
+                    self._async_deferred_refresh,
+                    self._last_refresh + _MIN_REFRESH_GAP,
+                )
             return
+        await self.async_refresh()
+
+    async def _async_deferred_refresh(self, _now: datetime) -> None:
+        """Refresh once after a meter event was rate-limited."""
+        self._unsub_deferred = None
         await self.async_refresh()
 
     async def _async_price_changed(self, _event: Event[EventStateChangedData]) -> None:
@@ -442,6 +461,7 @@ class KulutusvaikutusCoordinator(DataUpdateCoordinator[KulutusvaikutusData]):
                 current,
             )
         kwh = self._consumption.take()
+        self._cancel_deferred_refresh()
         self._partial = (
             PriceRow(current, price_now, kwh if kwh is not None else 0.0)
             if price_now is not None
