@@ -221,6 +221,26 @@ async def test_a_missing_reading_still_counts_the_price(
     assert month.weighted_average is None  # no measured consumption yet
 
 
+async def test_a_running_price_counts_while_the_meter_is_unavailable(
+    hass, mock_entry, monkeypatch
+) -> None:
+    source = FakeSource({T0: 0.10, T0 + HOUR: 0.50})
+    coordinator = make_coordinator(hass, mock_entry, monkeypatch, source=source)
+
+    await poll(coordinator, monkeypatch, T0 + timedelta(minutes=1), 0)
+    await poll(coordinator, monkeypatch, T0 + HOUR + timedelta(minutes=1), 1)
+    await poll(
+        coordinator, monkeypatch, T0 + HOUR + timedelta(minutes=30), "unavailable"
+    )
+
+    month = coordinator.data.periods[PERIOD_CURRENT_MONTH]
+    simple = (0.10 + 0.50 * 0.5) / 1.5
+    assert month.intervals == 2
+    assert month.simple_average == pytest.approx(simple)
+    assert month.weighted_average == pytest.approx(0.10)
+    assert month.effect == pytest.approx(0.10 - simple)
+
+
 async def test_a_meter_back_mid_interval_is_measured_from_its_first_reading(
     hass, mock_entry, monkeypatch
 ) -> None:
@@ -358,7 +378,7 @@ async def test_an_unsupported_consumption_sensor_counts_only_the_price(
     await poll(coordinator, monkeypatch, T0 + HOUR + timedelta(minutes=1), 2)
 
     month = coordinator.data.periods[PERIOD_CURRENT_MONTH]
-    assert month.intervals == 1  # its price counts, its kWh is unknown
+    assert month.intervals == 2  # the finished row and the running zero-kWh row
     assert month.weighted_average is None
     assert caplog.text.count("No consumption reading") == 1
 

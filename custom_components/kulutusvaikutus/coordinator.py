@@ -443,8 +443,8 @@ class KulutusvaikutusCoordinator(DataUpdateCoordinator[KulutusvaikutusData]):
             )
         kwh = self._consumption.take()
         self._partial = (
-            PriceRow(current, price_now, kwh)
-            if price_now is not None and kwh is not None
+            PriceRow(current, price_now, kwh if kwh is not None else 0.0)
+            if price_now is not None
             else None
         )
         self._partial_share = (now - current) / self._interval
@@ -585,7 +585,7 @@ class KulutusvaikutusCoordinator(DataUpdateCoordinator[KulutusvaikutusData]):
 
     @property
     def _partial_day(self) -> date | None:
-        """The day the running interval belongs to, None while there is no usable reading."""
+        """The running interval's day, None while its spot price is unavailable."""
         return None if self._partial is None else day_key(self._partial.timestamp)
 
     def _parts(self, days: list[date]) -> list[PeriodAggregator]:
