@@ -1018,6 +1018,37 @@ async def test_realtime_refreshes_per_event_but_at_most_once_a_second(
         coordinator.async_stop()
 
 
+@pytest.mark.parametrize("second_event", [False, True])
+async def test_realtime_coalesces_meter_changes_during_the_one_second_gap(
+    hass, mock_entry, monkeypatch, second_event
+) -> None:
+    coordinator = make_coordinator(
+        hass, mock_entry, monkeypatch, **{CONF_UPDATE_TRIGGER: "realtime"}
+    )
+    await first_refresh(coordinator, hass, monkeypatch)
+    try:
+        calls = count_refreshes(coordinator, monkeypatch)
+
+        await move_meter(hass, 5, BASE + timedelta(seconds=0.5), monkeypatch)
+        assert calls == []
+        deferred = coordinator._unsub_deferred
+        assert deferred is not None
+        if second_event:
+            await move_meter(hass, 6, BASE + timedelta(seconds=0.8), monkeypatch)
+            assert coordinator._unsub_deferred is deferred
+
+        monkeypatch.setattr(dt_util, "utcnow", lambda: BASE + timedelta(seconds=1))
+        async_fire_time_changed(hass, BASE + timedelta(seconds=1))
+        await hass.async_block_till_done()
+
+        assert calls == [1]
+        assert coordinator.data.periods[PERIOD_CURRENT_MONTH].kwh == (
+            6.0 if second_event else 5.0
+        )
+    finally:
+        coordinator.async_stop()
+
+
 async def test_a_10wh_trigger_waits_for_the_threshold(
     hass, mock_entry, monkeypatch
 ) -> None:
@@ -1158,6 +1189,25 @@ async def test_the_armed_boundary_is_the_next_price_period(
             == interval_start(moment, coordinator._resolution) + coordinator._interval
         )
         coordinator.async_stop()
+
+
+async def test_stop_cancels_a_pending_realtime_refresh(
+    hass, mock_entry, monkeypatch
+) -> None:
+    coordinator = make_coordinator(
+        hass, mock_entry, monkeypatch, **{CONF_UPDATE_TRIGGER: "realtime"}
+    )
+    await first_refresh(coordinator, hass, monkeypatch)
+    await move_meter(hass, 1, BASE + timedelta(seconds=0.5), monkeypatch)
+    assert coordinator._unsub_deferred is not None
+
+    coordinator.async_stop()
+    calls = count_refreshes(coordinator, monkeypatch)
+    monkeypatch.setattr(dt_util, "utcnow", lambda: BASE + timedelta(seconds=1))
+    async_fire_time_changed(hass, BASE + timedelta(seconds=1))
+    await hass.async_block_till_done()
+
+    assert calls == []
 
 
 async def test_stop_releases_the_triggers(hass, mock_entry, monkeypatch) -> None:
