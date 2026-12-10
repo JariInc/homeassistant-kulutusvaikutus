@@ -43,15 +43,22 @@ _BACKOFF_START = timedelta(seconds=30)
 _BACKOFF_CAP = timedelta(minutes=15)
 
 
+def _finite_float(value: object) -> float | None:
+    """Convert a number or numeric string to a finite float."""
+    if isinstance(value, bool) or not isinstance(value, (int, float, str)):
+        return None
+    try:
+        number = float(value)
+    except OverflowError, ValueError:
+        return None
+    return number if math.isfinite(number) else None
+
+
 def numeric_state(state: State | None) -> float | None:
     """The numeric state of an entity, or None when it is missing, unknown, unavailable or not a finite number."""
     if state is None or state.state in ("unknown", "unavailable"):
         return None
-    try:
-        value = float(state.state)
-    except ValueError:
-        return None
-    return value if math.isfinite(value) else None
+    return _finite_float(state.state)
 
 
 class PriceSource(Protocol):
@@ -183,7 +190,7 @@ class SahkotinSource:
 
     async def _async_request(
         self, start: datetime, end: datetime
-    ) -> list[tuple[datetime | None, float]]:
+    ) -> list[tuple[datetime, float]]:
         params = {"start": _iso(start), "end": _iso(end)}
         if self._resolution is Resolution.QUARTER_HOUR:
             params["quarter"] = ""
@@ -194,18 +201,26 @@ class SahkotinSource:
             raise ClientError(f"HTTP {response.status}")
         # sahkotin.fi sends Content-Type text/plain; parse the body as JSON regardless
         data = await response.json(content_type=None)
-        return [
-            (dt_util.parse_datetime(row["date"]), row["value"])
-            for row in data["prices"]
-        ]
+        rows = []
+        for row in data["prices"]:
+            moment = dt_util.parse_datetime(row["date"])
+            if moment is None:
+                continue
+            price = _finite_float(row["value"])
+            if price is None:
+                raise ValueError("sahkotin.fi returned an invalid price")
+            rows.append((moment, price))
+        return rows
 
     async def _async_load(self) -> None:
         if self._loaded:
             return
         cache = await self._store.async_load()
-        self._prices = {
-            _parse(ts): float(price) for ts, price in (cache or {}).get("prices", [])
-        }
+        self._prices = {}
+        for ts, stored_price in (cache or {}).get("prices", []):
+            price = _finite_float(stored_price)
+            if price is not None:
+                self._prices[_parse(ts)] = price
         self._loaded = True
 
     async def _async_fetch(self, start: datetime, end: datetime) -> bool:
@@ -216,7 +231,14 @@ class SahkotinSource:
             return False
         try:
             rows = await self._async_request(start, end)
-        except (ClientError, TimeoutError, KeyError, TypeError, ValueError) as err:
+        except (
+            ClientError,
+            TimeoutError,
+            KeyError,
+            TypeError,
+            ValueError,
+            OverflowError,
+        ) as err:
             self._failures += 1
             # 0.8-1.0 jitter: installs that failed together do not retry in lockstep.
             delay = min(
@@ -226,8 +248,7 @@ class SahkotinSource:
             _LOGGER.warning("sahkotin.fi fetch failed (%s); retrying in %s", err, delay)
             return False
         for moment, value in rows:
-            if moment is not None:
-                self._prices[moment.astimezone(UTC)] = float(value) / 1000
+            self._prices[moment.astimezone(UTC)] = value / 1000
         _LOGGER.debug(
             "sahkotin.fi: %s rows for [%s, %s), %s intervals cached",
             len(rows),

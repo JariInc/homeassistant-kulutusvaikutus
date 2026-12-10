@@ -29,7 +29,7 @@ T0 = datetime(2026, 9, 1, 10, tzinfo=UTC)
 HOUR = timedelta(hours=1)
 
 
-def row(moment: datetime, value: float) -> dict[str, object]:
+def row(moment: datetime, value: object) -> dict[str, object]:
     """One sahkotin.fi row: UTC interval start with milliseconds and a Z, EUR/MWh."""
     return {
         "date": moment.astimezone(UTC)
@@ -212,6 +212,19 @@ async def test_rows_with_an_unparseable_date_are_ignored(
     source = make_source(hass, mock_entry, [T0])
 
     assert await source.async_price(T0) == pytest.approx(0.1)
+
+
+@pytest.mark.parametrize("bad_value", ["oops", "nan", "inf", None, True])
+async def test_invalid_api_prices_back_off_without_caching(
+    hass, mock_entry, aioclient_mock, bad_value
+) -> None:
+    clock = [T0]
+    aioclient_mock.get(SAHKOTIN_URL, json={"prices": [row(T0, bad_value)]})
+    source = make_source(hass, mock_entry, clock)
+
+    assert await source.async_price(T0) is None
+    assert source._retry_at == T0 + timedelta(seconds=30)
+    assert source._prices == {}
 
 
 async def test_unparseable_body_is_a_failure(hass, mock_entry, aioclient_mock) -> None:
@@ -404,6 +417,21 @@ async def test_the_shared_cache_is_persisted_per_configuration(
 
     assert await restarted.async_price(T0) == pytest.approx(0.1)
     assert len(requests(aioclient_mock)) == 1  # served from the saved cache
+
+
+async def test_non_finite_cached_prices_are_discarded(
+    hass, mock_entry, aioclient_mock, monkeypatch
+) -> None:
+    source = make_source(hass, mock_entry, [T0])
+    timestamp = T0.isoformat(timespec="milliseconds").replace("+00:00", "Z")
+
+    async def load_cache() -> dict[str, list[list[str | float]]]:
+        return {"prices": [[timestamp, float("nan")]]}
+
+    monkeypatch.setattr(source._store, "async_load", load_cache)
+    aioclient_mock.get(SAHKOTIN_URL, json={"prices": [row(T0, 100)]})
+
+    assert await source.async_price(T0) == pytest.approx(0.1)
 
 
 async def test_concurrent_callers_share_one_fetch(hass, aioclient_mock) -> None:
