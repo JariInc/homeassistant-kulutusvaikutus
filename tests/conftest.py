@@ -5,7 +5,7 @@ from datetime import datetime
 from pathlib import Path
 
 import pytest
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.kulutusvaikutus.const import (
     CONF_ADDITIONAL_PERIODS,
@@ -52,12 +52,6 @@ def load_prices(path: Path) -> dict[datetime, float]:
             datetime.fromisoformat(row["timestamp"]): float(row["price"])
             for row in csv.DictReader(file)
         }
-
-
-@pytest.fixture(autouse=True)
-def auto_enable_custom_integrations(enable_custom_integrations: None) -> None:
-    """Let the test Home Assistant load custom_components/ from the repo."""
-    return
 
 
 @pytest.fixture

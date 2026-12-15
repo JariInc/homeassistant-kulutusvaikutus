@@ -5,7 +5,7 @@ from datetime import UTC, datetime, timedelta
 
 from homeassistant.util import dt as dt_util
 import pytest
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.kulutusvaikutus.const import (
     CONF_RESOLUTION,
