@@ -33,7 +33,15 @@ jobs:
           file: coverage.xml
           format: cobertura
           base-path: custom_components/kulutusvaikutus
-      - run: uv run pip-audit
+      # orjson 3.13.0 (newest release, via the HA test harness) is affected by four unpatched
+      # advisories (all versions ≤ 3.13.0; Trail of Bits 2026-12-10), so there is no upgrade path.
+      # Revisit when a fixed orjson ships.
+      - run: >-
+          uv run pip-audit
+          --ignore-vuln PYSEC-2026-4403
+          --ignore-vuln PYSEC-2026-4404
+          --ignore-vuln PYSEC-2026-4405
+          --ignore-vuln PYSEC-2026-4406
       - run: uv run ruff check .
       - run: uv run ruff format --check .
       - run: uv run ty check

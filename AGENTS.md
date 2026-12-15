@@ -27,7 +27,7 @@ Full detail in `ARCHITECTURE.md`. If unsure, prefer the behavior below.
 - **Type checking:** `ty` in strict mode = the rules raised to `error` under `[tool.ty.rules]` in `pyproject.toml` (ty has no `--strict` flag). Every function is typed; no `Any` leaks at boundaries.
 - **Tests:** `pytest` + `pytest-asyncio` (HA style). **100% unit coverage required** — no new code without tests.
 - **Lint/format:** `ruff` (`uv run ruff check .` and `ruff format --check .`).
-- **Audit:** `uv run pip-audit` in CI.
+- **Audit:** `uv run pip-audit` in CI. Four orjson advisories (`PYSEC-2026-4403/4404/4405/4406`) are ignored there: orjson 3.13.0 is the newest release and every version ≤ 3.13.0 carries them — unpatched upstream (Trail of Bits, 2026-12-10), so there is nothing to upgrade to. Drop the ignores once a fixed orjson ships.
 - **HA tooling:** `hassfest` and the HACS action (`hacs/action` in `validate.yml`, the catalog's own checks) must pass, without `ignore`. Follow HA developer docs: https://developers.home-assistant.io/
 - **HA API facts (2026.10+):** config-flow schemas use `probatio`, not `voluptuous`; `async_setup_entry` returns `bool`; the test harness `pytest-homeassistant` versions track HA releases — its version must match the HA release tests run against (currently 2026.12.2, which the integration itself targets; the old `pytest-homeassistant-custom-component` is broken and retired, do not reinstall it).
 
@@ -80,7 +80,7 @@ uv sync
 uv run pytest  # coverage gate and report are in pyproject's addopts
 uv run ruff check . && uv run ruff format --check .
 uv run ty check
-uv run pip-audit
+uv run pip-audit --ignore-vuln PYSEC-2026-4403 --ignore-vuln PYSEC-2026-4404 --ignore-vuln PYSEC-2026-4405 --ignore-vuln PYSEC-2026-4406
 python3 -m script.hassfest  # inside HA dev checkout, or via hassfest action
 # local, without an HA checkout (SELinux hosts need label=disable; a plain bind mount is denied):
 docker run --rm --security-opt label=disable -v "$PWD:/github/workspace" ghcr.io/home-assistant/hassfest
