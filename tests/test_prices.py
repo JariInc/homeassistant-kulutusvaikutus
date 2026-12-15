@@ -434,6 +434,23 @@ async def test_non_finite_cached_prices_are_discarded(
     assert await source.async_price(T0) == pytest.approx(0.1)
 
 
+async def test_a_corrupt_cached_timestamp_is_dropped(
+    hass, mock_entry, aioclient_mock, monkeypatch, caplog
+) -> None:
+    """A hand-edited or truncated store loads the rows it can and skips the rest, instead of failing the setup."""
+    source = make_source(hass, mock_entry, [T0])
+    timestamp = T0.isoformat(timespec="milliseconds").replace("+00:00", "Z")
+
+    async def load_cache() -> dict[str, list[list[str | float]]]:
+        return {"prices": [["not-a-timestamp", 42.0], [timestamp, 0.1]]}
+
+    monkeypatch.setattr(source._store, "async_load", load_cache)
+    aioclient_mock.get(SAHKOTIN_URL, json={"prices": []})
+
+    assert await source.async_price(T0) == pytest.approx(0.1)
+    assert "Dropping a price cache row" in caplog.text
+
+
 async def test_concurrent_callers_share_one_fetch(hass, aioclient_mock) -> None:
     """Entries set up together share the source: the second caller waits for the first fetch."""
     aioclient_mock.get(SAHKOTIN_URL, json={"prices": [row(T0, 100)]})
