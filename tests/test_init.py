@@ -7,18 +7,26 @@ from pytest_homeassistant.common import MockConfigEntry
 from custom_components.kulutusvaikutus import async_migrate_entry
 from custom_components.kulutusvaikutus.const import (
     CONF_CONSUMPTION_ENTITY_ID,
+    CONF_SPOT_ENTITY_ID,
     CONF_SPOT_SOURCE,
     CONF_UPDATE_TRIGGER,
     DOMAIN,
     LEGACY_CONF_UPDATE_INTERVAL,
     LEGACY_INTERVAL_TRIGGER,
     SPOT_SOURCE_SAHKOTIN,
+    SPOT_SOURCE_SENSOR,
+    Resolution,
 )
 from custom_components.kulutusvaikutus.coordinator import (
     KulutusvaikutusRuntimeData,
     sums_store,
 )
-from custom_components.kulutusvaikutus.prices import SAHKOTIN_URL
+from custom_components.kulutusvaikutus.prices import (
+    DATA_PRICE_SOURCES,
+    SAHKOTIN_URL,
+    async_remove_unused_price_cache,
+    price_store,
+)
 from tests.conftest import MOCK_OPTIONS
 from tests.test_coordinator import set_meter
 
@@ -182,3 +190,80 @@ async def test_removing_the_entry_deletes_its_stored_day_sums(
 
     # A fresh store, as after a restart, finds nothing; the one already loaded keeps its copy.
     assert await sums_store(hass, mock_entry.entry_id).async_load() is None
+
+
+async def test_removing_the_last_entry_deletes_the_shared_price_cache(
+    hass, mock_entry, aioclient_mock
+) -> None:
+    aioclient_mock.get(SAHKOTIN_URL, json={"prices": []})
+    set_meter(hass, "energy")
+    mock_entry.add_to_hass(hass)
+    await price_store(hass, Resolution("hourly"), True).async_save(
+        {"prices": [["2026-12-15T00:00:00.000Z", 0.045]]}
+    )
+    assert await hass.config_entries.async_setup(mock_entry.entry_id)
+    await hass.async_block_till_done()
+
+    assert await price_store(hass, Resolution("hourly"), True).async_load() is not None
+    assert (Resolution("hourly"), True) in hass.data[DATA_PRICE_SOURCES]
+
+    assert await hass.config_entries.async_remove(mock_entry.entry_id)
+
+    assert await price_store(hass, Resolution("hourly"), True).async_load() is None
+    assert not hass.data[DATA_PRICE_SOURCES]
+
+
+async def test_a_sensor_source_entry_removes_no_price_cache(
+    hass, mock_entry, aioclient_mock
+) -> None:
+    """The sensor source shares no cache; removing such an entry leaves the sahkotin cache alone."""
+    set_meter(hass, "energy")
+    await price_store(hass, Resolution("hourly"), True).async_save({"prices": []})
+    sensor_entry = MockConfigEntry(
+        domain=DOMAIN,
+        title="Kulutusvaikutus",
+        data={
+            CONF_SPOT_SOURCE: SPOT_SOURCE_SENSOR,
+            CONF_SPOT_ENTITY_ID: "sensor.spot",
+            CONF_CONSUMPTION_ENTITY_ID: "sensor.meter",
+        },
+        options=MOCK_OPTIONS,
+        version=2,
+    )
+    sensor_entry.add_to_hass(hass)
+
+    await async_remove_unused_price_cache(hass, sensor_entry)
+
+    assert await price_store(hass, Resolution("hourly"), True).async_load() is not None
+
+
+async def test_removing_one_of_two_entries_keeps_the_shared_price_cache(
+    hass, mock_entry, aioclient_mock
+) -> None:
+    aioclient_mock.get(SAHKOTIN_URL, json={"prices": []})
+    set_meter(hass, "energy")
+    mock_entry.add_to_hass(hass)
+    second = MockConfigEntry(
+        domain=DOMAIN,
+        title="Kulutusvaikutus",
+        data={
+            CONF_SPOT_SOURCE: SPOT_SOURCE_SAHKOTIN,
+            CONF_CONSUMPTION_ENTITY_ID: "sensor.meter",
+        },
+        options=MOCK_OPTIONS,
+        version=2,
+    )
+    second.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(mock_entry.entry_id)
+    await hass.async_block_till_done()
+    # Setting the component up loads every entry of the domain, `second` included.
+    assert second.state is ConfigEntryState.LOADED
+
+    await price_store(hass, Resolution("hourly"), True).async_save(
+        {"prices": [["2026-12-15T00:00:00.000Z", 0.045]]}
+    )
+
+    assert await hass.config_entries.async_remove(mock_entry.entry_id)
+
+    assert await price_store(hass, Resolution("hourly"), True).async_load() is not None
+    assert (Resolution("hourly"), True) in hass.data[DATA_PRICE_SOURCES]

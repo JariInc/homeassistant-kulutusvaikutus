@@ -19,6 +19,7 @@ from .coordinator import (
     KulutusvaikutusRuntimeData,
     sums_store,
 )
+from .prices import async_remove_unused_price_cache
 
 PLATFORMS = (Platform.SENSOR, Platform.BINARY_SENSOR)
 
@@ -88,5 +89,6 @@ async def async_unload_entry(
 async def async_remove_entry(
     hass: HomeAssistant, entry: KulutusvaikutusConfigEntry
 ) -> None:
-    """Drop the stored day sums with the entry."""
+    """Drop the stored day sums with the entry, and the shared price cache with its last user."""
     await sums_store(hass, entry.entry_id).async_remove()
+    await async_remove_unused_price_cache(hass, entry)
