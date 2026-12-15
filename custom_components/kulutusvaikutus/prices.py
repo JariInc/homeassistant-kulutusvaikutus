@@ -215,8 +215,15 @@ class SahkotinSource:
         self._prices = {}
         for ts, stored_price in (cache or {}).get("prices", []):
             price = _finite_float(stored_price)
-            if price is not None:
+            if price is None:
+                continue
+            try:
                 self._prices[_parse(ts)] = price
+            except (TypeError, ValueError) as err:
+                # A hand-edited or truncated store must not fail the setup.
+                _LOGGER.warning(
+                    "Dropping a price cache row with a bad timestamp: %s (%s)", ts, err
+                )
         self._loaded = True
 
     async def _async_fetch(self, start: datetime, end: datetime) -> bool:
@@ -362,5 +369,6 @@ def create_price_source(hass: HomeAssistant, entry: ConfigEntry[Any]) -> PriceSo
 
 def _parse(value: object) -> datetime:
     parsed = dt_util.parse_datetime(str(value))
-    assert parsed is not None, value
+    if parsed is None:
+        raise ValueError(f"not an ISO-8601 timestamp: {value}")
     return parsed.astimezone(UTC)
