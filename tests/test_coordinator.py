@@ -627,6 +627,33 @@ async def test_start_prefetches_and_schedules_a_daily_fetch(
     coordinator.async_stop()  # cancels the rescheduled timer
 
 
+async def test_a_sensor_price_source_schedules_no_daily_fetch(
+    hass, mock_entry, monkeypatch
+) -> None:
+    """A price sensor has nothing to fetch, so the daily 15:00 trigger is not armed."""
+    mock_entry.add_to_hass(hass)
+    hass.config_entries.async_update_entry(
+        mock_entry,
+        data={
+            CONF_SPOT_SOURCE: SPOT_SOURCE_SENSOR,
+            CONF_SPOT_ENTITY_ID: "sensor.spot",
+            CONF_CONSUMPTION_ENTITY_ID: "sensor.meter",
+        },
+    )
+    set_meter(hass, "energy")
+    coordinator = KulutusvaikutusCoordinator(hass, mock_entry)
+    source = FakeSource()
+    monkeypatch.setattr(coordinator, "_source", source)
+
+    await coordinator.async_start()
+
+    assert coordinator._unsub_daily is None
+    async_fire_time_changed(hass, dt_util.utcnow() + timedelta(days=2))
+    await hass.async_block_till_done()
+    assert source.prefetches == 1  # the start prefetch only
+    coordinator.async_stop()
+
+
 async def test_days_are_kept_for_the_monthly_history(
     hass, mock_entry, monkeypatch
 ) -> None:

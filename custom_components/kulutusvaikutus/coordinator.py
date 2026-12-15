@@ -327,7 +327,9 @@ class KulutusvaikutusCoordinator(DataUpdateCoordinator[KulutusvaikutusData]):
     async def async_start(self) -> None:
         """Fetch missing prices, then refresh on the meter, the price sensor and every period turn."""
         await self._source.async_prefetch(dt_util.utcnow())
-        self._async_schedule_tomorrow_fetch()
+        # Only sahkotin.fi needs the daily fetch; a price sensor has nothing to fetch.
+        if self.entry.data[CONF_SPOT_SOURCE] == SPOT_SOURCE_SAHKOTIN:
+            self._async_schedule_tomorrow_fetch()
         self._async_arm_boundary()
         self._unsub_consumption = async_track_state_change_event(
             self.hass, [self._consumption.entity_id], self._async_consumption_changed
