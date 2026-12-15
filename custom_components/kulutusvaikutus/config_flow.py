@@ -205,16 +205,16 @@ class KulutusvaikutusConfigFlow(ConfigFlow, domain=DOMAIN):
         """Handle the single setup form."""
         errors: dict[str, str] = {}
         if user_input is not None:
-            if user_input[
-                CONF_SPOT_SOURCE
-            ] == SPOT_SOURCE_SENSOR and not user_input.get(CONF_SPOT_ENTITY_ID):
+            sensor_source = user_input[CONF_SPOT_SOURCE] == SPOT_SOURCE_SENSOR
+            if sensor_source and not user_input.get(CONF_SPOT_ENTITY_ID):
                 errors[CONF_SPOT_ENTITY_ID] = "spot_entity_required"
             else:
                 errors = {}
                 for key in (CONF_SPOT_ENTITY_ID, CONF_CONSUMPTION_ENTITY_ID):
-                    entity_id = user_input.get(key)
-                    if entity_id is None:
+                    if key == CONF_SPOT_ENTITY_ID and not sensor_source:
+                        # The field is unused with sahkotin.fi; a stale suggested value must not block.
                         continue
+                    entity_id = user_input[key]
                     if (error := _entity_error(self.hass, entity_id)) is not None:
                         errors[key] = error
                     elif key == CONF_CONSUMPTION_ENTITY_ID and (
@@ -227,7 +227,10 @@ class KulutusvaikutusConfigFlow(ConfigFlow, domain=DOMAIN):
                 return self.async_create_entry(
                     title="Kulutusvaikutus",
                     data={
-                        key: user_input[key] for key in _DATA_KEYS if key in user_input
+                        key: user_input[key]
+                        for key in _DATA_KEYS
+                        if key in user_input
+                        and (key != CONF_SPOT_ENTITY_ID or sensor_source)
                     },
                     options={
                         key: user_input[key]

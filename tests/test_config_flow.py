@@ -92,6 +92,20 @@ async def test_sensor_source_with_spot_sensor(hass) -> None:
     assert result["data"][CONF_SPOT_ENTITY_ID] == "sensor.spot"
 
 
+async def test_a_sahkotin_entry_ignores_a_stale_spot_sensor(hass) -> None:
+    """The spot sensor field is unused with sahkotin.fi, so a stale value neither blocks nor is stored."""
+    hass.states.async_set("sensor.meter", "1234.5", ENERGY)
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": config_entries.SOURCE_USER}
+    )
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {**USER_INPUT, CONF_SPOT_ENTITY_ID: "sensor.gone"}
+    )
+
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert CONF_SPOT_ENTITY_ID not in result["data"]
+
+
 async def test_entities_must_exist_and_be_numeric(hass) -> None:
     hass.states.async_set("sensor.meter", "unknown", ENERGY)
     result = await hass.config_entries.flow.async_init(
