@@ -35,7 +35,7 @@ from .coordinator import (
 )
 
 
-class _PriceUnit(NamedTuple):
+class PriceUnit(NamedTuple):
     """How a price is shown: unit, the factor from €/kWh and the display precision."""
 
     unit: str
@@ -44,12 +44,12 @@ class _PriceUnit(NamedTuple):
 
 
 _PRICE_UNITS = {
-    PRICE_UNIT_EUR: _PriceUnit("€/kWh", 1.0, 4),  # a hundredth of a cent
-    PRICE_UNIT_CENT: _PriceUnit("c/kWh", 100.0, 2),
+    PRICE_UNIT_EUR: PriceUnit("€/kWh", 1.0, 4),  # a hundredth of a cent
+    PRICE_UNIT_CENT: PriceUnit("c/kWh", 100.0, 2),
 }
 
 
-def _price_unit(entry: KulutusvaikutusConfigEntry) -> _PriceUnit:
+def price_unit(entry: KulutusvaikutusConfigEntry) -> PriceUnit:
     """The unit the entry's prices are shown in."""
     return _PRICE_UNITS[entry.options.get(CONF_PRICE_UNIT, DEFAULT_PRICE_UNIT)]
 
@@ -83,12 +83,13 @@ _OPTIONAL_KEYS = {
 } | {_EFFECTIVE_PRICE_KEY}
 
 
-def _device_info(entry: KulutusvaikutusConfigEntry) -> DeviceInfo:
+def device_info(entry: KulutusvaikutusConfigEntry) -> DeviceInfo:
+    """The one device per config entry that all its entities sit on."""
     return DeviceInfo(identifiers={(DOMAIN, entry.entry_id)}, name="Kulutusvaikutus")
 
 
 def previous_month_attributes(
-    previous: PeriodResult | None, prices: _PriceUnit
+    previous: PeriodResult | None, prices: PriceUnit
 ) -> dict[str, Any]:
     """The archived figures of the month before the current one, ready to compare with the bill."""
     if previous is None:
@@ -108,7 +109,7 @@ def previous_month_attributes(
 
 
 def monthly_attributes(
-    months: list[PeriodResult], prices: _PriceUnit
+    months: list[PeriodResult], prices: PriceUnit
 ) -> list[dict[str, Any]]:
     """The finished months as rows the dashboard can chart: month, kWh, prices and effect."""
     return [
@@ -127,7 +128,8 @@ def monthly_attributes(
     ]
 
 
-def _common_attributes(data: KulutusvaikutusData, prices: _PriceUnit) -> dict[str, Any]:
+def common_attributes(data: KulutusvaikutusData, prices: PriceUnit) -> dict[str, Any]:
+    """The source settings every entity repeats in its attributes."""
     return {
         "resolution": data.resolution.value,
         "vat_included": data.vat,
@@ -216,12 +218,12 @@ class KulutusvaikutusPeriodSensor(
         self._period = period
         self._value = value
         self._base_price = base_price
-        self._prices = _price_unit(coordinator.entry)
+        self._prices = price_unit(coordinator.entry)
         self._attr_native_unit_of_measurement = self._prices.unit
         self._attr_suggested_display_precision = self._prices.precision
         self._attr_translation_key = key
         self._attr_unique_id = f"{coordinator.entry.entry_id}-{key}"
-        self._attr_device_info = _device_info(coordinator.entry)
+        self._attr_device_info = device_info(coordinator.entry)
 
     @property
     @override
@@ -242,7 +244,7 @@ class KulutusvaikutusPeriodSensor(
             "period_end": result.end.isoformat() if result.end is not None else None,
             "period_kwh": result.kwh,
             "intervals": result.intervals,
-            **_common_attributes(self.coordinator.data, self._prices),
+            **common_attributes(self.coordinator.data, self._prices),
         }
         if self._base_price is not None:
             attributes["base_price"] = self._base_price * self._prices.factor
