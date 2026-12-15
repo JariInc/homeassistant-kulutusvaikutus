@@ -16,6 +16,10 @@
           "price_unit": "Price unit",
           "effective_price": "Show the effective price sensor",
           "base_price": "Contract base price (perushinta), c/kWh"
+        },
+        "data_description": {
+          "resolution": "Changing the resolution discards all stored daily sums and restarts the history from zero.",
+          "vat": "Changing the VAT basis rescales the stored daily sums. The figures match the bill either way."
         }
       }
     },
@@ -137,6 +141,10 @@
           "price_unit": "Price unit",
           "effective_price": "Show the effective price sensor",
           "base_price": "Contract base price (perushinta), c/kWh"
+        },
+        "data_description": {
+          "resolution": "Changing the resolution discards all stored daily sums and restarts the history from zero.",
+          "vat": "Changing the VAT basis rescales the stored daily sums. The figures match the bill either way."
         }
       }
     },
