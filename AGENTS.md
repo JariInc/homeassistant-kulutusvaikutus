@@ -33,7 +33,7 @@ Full detail in `ARCHITECTURE.md`. If unsure, prefer the behavior below.
 
 ## Code conventions
 
-- Async-first; HA integration code runs in HA's event loop. Never block it (no sync I/O, no `time.sleep`).
+- Async-first; HA integration code runs in HA's event loop. Never block it (no sync I/O, no `time.sleep`). When touching `async_setup_entry` or anything it calls synchronously (helpers, constructors, module-level work that runs per call), check the path for blocking calls — e.g. `ZoneInfo(...)` (reads the tz database from disk; build zones only once as module-level constants, `const.HELSINKI`), `open()`, `os.stat`, `requests`.
 - Use one `DataUpdateCoordinator` per config entry, shared by all sensors, as the single publisher of results; nothing polls on a timer — the refresh triggers are in `ARCHITECTURE.md` §8.
 - All external HTTP via `hass.helpers.aiohttp_client.async_get_clientsession(hass)`.
 - Config via `config_flow.py` (UI). Validate in the flow; `async_setup_entry` trusts the stored entry.

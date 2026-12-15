@@ -11,7 +11,6 @@ from datetime import date, datetime, timedelta
 import logging
 import random
 from typing import NotRequired, TypedDict
-from zoneinfo import ZoneInfo
 
 from homeassistant.components.sensor import SensorDeviceClass
 from homeassistant.config_entries import ConfigEntry
@@ -37,13 +36,13 @@ from .const import (
     CONF_VAT,
     DEFAULT_UPDATE_TRIGGER,
     DOMAIN,
+    HELSINKI,
     PERIOD_CURRENT_DAY,
     PERIOD_CURRENT_MONTH,
     PERIOD_DAYS,
     PERIOD_PREVIOUS_MONTH,
     SPOT_SOURCE_SAHKOTIN,
     SPOT_SOURCE_SENSOR,
-    TIME_ZONE,
     TRIGGER_KWH,
     Resolution,
 )
@@ -420,7 +419,7 @@ class KulutusvaikutusCoordinator(DataUpdateCoordinator[KulutusvaikutusData]):
 
     def _async_schedule_tomorrow_fetch(self) -> datetime:
         """Arm the next 15:00 Helsinki fetch; returns that moment."""
-        now = datetime.now(ZoneInfo(TIME_ZONE))
+        now = datetime.now(HELSINKI)
         next_fetch = now.replace(
             hour=_TOMORROW_FETCH_HOUR, minute=0, second=0, microsecond=0
         )
@@ -652,7 +651,7 @@ class KulutusvaikutusCoordinator(DataUpdateCoordinator[KulutusvaikutusData]):
         last = [moment for moment in moments if moment is not None]
         return PeriodResult(
             period=period,
-            start=datetime.combine(days[0], datetime.min.time(), ZoneInfo(TIME_ZONE))
+            start=datetime.combine(days[0], datetime.min.time(), HELSINKI)
             if days
             else None,
             end=max(last) + self._interval if last else None,
