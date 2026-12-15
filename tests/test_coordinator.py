@@ -983,6 +983,47 @@ async def test_a_missing_price_for_now_is_reported_once(
     assert caplog.text.count("Missing spot price") == 1
 
 
+async def test_a_returning_problem_is_reported_again(
+    hass, mock_entry, monkeypatch, caplog
+) -> None:
+    """A warn-once expires when its condition clears, so a later recurrence warns again."""
+    coordinator = make_coordinator(hass, mock_entry, monkeypatch, source=FakeSource({}))
+    source = cast(FakeSource, coordinator._source)
+
+    await poll(coordinator, monkeypatch, T0 + timedelta(minutes=1), "unknown")
+    assert caplog.text.count("has no numeric reading") == 1
+    assert caplog.text.count("Missing spot price") == 1
+
+    source.prices[T0] = PRICE  # the price arrives
+    await poll(coordinator, monkeypatch, T0 + timedelta(minutes=2), 100)
+    del source.prices[T0]  # and disappears again
+
+    await poll(coordinator, monkeypatch, T0 + timedelta(minutes=3), 100)
+    assert caplog.text.count("Missing spot price") == 2
+
+    await poll(coordinator, monkeypatch, T0 + timedelta(minutes=4), "unknown")
+    assert caplog.text.count("has no numeric reading") == 2
+
+
+async def test_a_missing_reading_is_reported_again_after_it_recovered(
+    hass, mock_entry, monkeypatch, caplog
+) -> None:
+    coordinator = make_coordinator(hass, mock_entry, monkeypatch)
+
+    await poll(coordinator, monkeypatch, T0 + timedelta(minutes=1), "unknown")
+    await poll(
+        coordinator, monkeypatch, T0 + HOUR + timedelta(minutes=1), 10
+    )  # interval T0 folds with no reading
+    await poll(
+        coordinator, monkeypatch, T0 + 2 * HOUR + timedelta(minutes=1), 11
+    )  # interval T0+HOUR folds with kWh, so the warn expires
+    await poll(
+        coordinator, monkeypatch, T0 + 3 * HOUR + timedelta(minutes=1), "unknown"
+    )  # interval T0+2*HOUR folds with no reading again
+
+    assert caplog.text.count("No consumption reading") == 2
+
+
 async def test_a_zero_consumption_period_is_reported_once(
     hass, mock_entry, monkeypatch, caplog
 ) -> None:

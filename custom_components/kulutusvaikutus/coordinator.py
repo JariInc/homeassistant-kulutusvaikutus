@@ -454,6 +454,9 @@ class KulutusvaikutusCoordinator(DataUpdateCoordinator[KulutusvaikutusData]):
                 self._consumption.entity_id,
                 self._consumption.state,
             )
+        else:
+            # A warn-once expires when its condition clears, so a later recurrence warns again.
+            self._warned.discard("not_numeric")
         price_now = await self._source.async_price(current)
         if price_now is None:
             self._warn_once(
@@ -461,6 +464,8 @@ class KulutusvaikutusCoordinator(DataUpdateCoordinator[KulutusvaikutusData]):
                 "Missing spot price for interval %s; the cheap-electricity sensors stay unknown",
                 current,
             )
+        else:
+            self._warned.discard("no_price_now")
         kwh = self._consumption.take()
         self._cancel_deferred_refresh()
         self._partial = (
@@ -498,6 +503,7 @@ class KulutusvaikutusCoordinator(DataUpdateCoordinator[KulutusvaikutusData]):
             )
             self._consumption.begin()
             return
+        self._warned.discard("catchup")
         kwh = self._consumption.take()
         if kwh is not None and count > 1:
             self._warn_once(
@@ -508,6 +514,8 @@ class KulutusvaikutusCoordinator(DataUpdateCoordinator[KulutusvaikutusData]):
                 first,
                 end,
             )
+        else:
+            self._warned.discard("split")
         interval = first
         while interval < end:
             price = await self._source.async_price(interval)
@@ -516,6 +524,7 @@ class KulutusvaikutusCoordinator(DataUpdateCoordinator[KulutusvaikutusData]):
                     "price", "No spot price for %s; interval skipped", interval
                 )
             else:
+                self._warned.discard("price")
                 if kwh is None:
                     # Every interval belongs to the simple average; only its kWh is unknown.
                     self._warn_once(
@@ -523,6 +532,8 @@ class KulutusvaikutusCoordinator(DataUpdateCoordinator[KulutusvaikutusData]):
                         "No consumption reading for %s; its consumption is not counted",
                         interval,
                     )
+                else:
+                    self._warned.discard("reading")
                 self._fold(
                     PriceRow(interval, price, kwh / count if kwh is not None else 0.0)
                 )
@@ -649,6 +660,8 @@ class KulutusvaikutusCoordinator(DataUpdateCoordinator[KulutusvaikutusData]):
                 period,
                 days[0],
             )
+        else:
+            self._warned.discard(f"empty:{period}")
         moments = (self._days[day].last for day in days if day in self._days)
         last = [moment for moment in moments if moment is not None]
         return PeriodResult(
@@ -665,6 +678,7 @@ class KulutusvaikutusCoordinator(DataUpdateCoordinator[KulutusvaikutusData]):
         )
 
     def _warn_once(self, key: str, message: str, *args: object) -> None:
+        """Warn the first time only; the caller discards the key when the condition clears, so a recurrence warns again."""
         if key not in self._warned:
             self._warned.add(key)
             _LOGGER.warning(message, *args)
