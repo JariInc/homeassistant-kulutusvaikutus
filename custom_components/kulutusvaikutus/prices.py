@@ -123,11 +123,7 @@ class SahkotinSource:
         )
         self._now = now
         # Every entry with the same resolution and VAT basis shares this cache.
-        self._store: Store[_PriceCache] = Store(
-            hass,
-            _PRICE_STORE_VERSION,
-            f"{DOMAIN}_prices_{resolution.value}_{'vat' if vat else 'novat'}",
-        )
+        self._store = price_store(hass, resolution, vat)
         self._prices: dict[datetime, float] = {}
         self._loaded = False
         self._failures = 0
@@ -314,6 +310,38 @@ class SensorSource:
 DATA_PRICE_SOURCES: HassKey[dict[tuple[Resolution, bool], SahkotinSource]] = HassKey(
     f"{DOMAIN}_price_sources"
 )
+
+
+def price_store(
+    hass: HomeAssistant, resolution: Resolution, vat: bool
+) -> Store[_PriceCache]:
+    """Where the sahkotin.fi prices of one (resolution, VAT basis) live, shared by all such entries."""
+    return Store(
+        hass,
+        _PRICE_STORE_VERSION,
+        f"{DOMAIN}_prices_{resolution.value}_{'vat' if vat else 'novat'}",
+    )
+
+
+def _cache_key(entry: ConfigEntry[Any]) -> tuple[Resolution, bool] | None:
+    """The shared-cache key of a sahkotin.fi entry, None when it reads a price sensor."""
+    if entry.data.get(CONF_SPOT_SOURCE) != SPOT_SOURCE_SAHKOTIN:
+        return None
+    return (Resolution(entry.options[CONF_RESOLUTION]), bool(entry.options[CONF_VAT]))
+
+
+async def async_remove_unused_price_cache(
+    hass: HomeAssistant, entry: ConfigEntry[Any]
+) -> None:
+    """Remove the shared sahkotin.fi price cache when the removed entry was its last user."""
+    key = _cache_key(entry)
+    if key is None or any(
+        other.entry_id != entry.entry_id and _cache_key(other) == key
+        for other in hass.config_entries.async_entries(DOMAIN)
+    ):
+        return
+    hass.data.get(DATA_PRICE_SOURCES, {}).pop(key, None)
+    await price_store(hass, *key).async_remove()
 
 
 def create_price_source(hass: HomeAssistant, entry: ConfigEntry[Any]) -> PriceSource:
