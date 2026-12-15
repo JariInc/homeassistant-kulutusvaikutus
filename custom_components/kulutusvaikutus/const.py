@@ -1,11 +1,15 @@
 """Constants for the Kulutusvaikutus integration."""
 
 from enum import StrEnum
+from zoneinfo import ZoneInfo
 
 DOMAIN = "kulutusvaikutus"
 
 # Billing months, DST and interval boundaries are all defined in Helsinki time.
 TIME_ZONE = "Europe/Helsinki"
+# Built once here: ZoneInfo() reads the tz database from disk, which must never run
+# inside a function on the event loop.
+HELSINKI = ZoneInfo(TIME_ZONE)
 
 # Billing periods: the current calendar month and today always, plus rolling windows the user adds.
 PERIOD_CURRENT_MONTH = "current_month"
