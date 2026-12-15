@@ -18,8 +18,8 @@
           "base_price": "Sopimuksen perushinta (c/kWh)"
         },
         "data_description": {
-          "resolution": "Resoluution vaihtaminen tyhjentää kaikki tallennetut päiväsummat ja aloittaa historian alusta.",
-          "vat": "ALV-perusteen vaihtaminen skaalaa tallennetut päiväsummat. Luvut täsmäävät sähkölaskuun kummassakin tapauksessa."
+          "resolution": "Hinnan tarkkuuden vaihtaminen myöhemmin nollaa kaikki tallennetut päiväsummat ja aloittaa historian alusta.",
+          "vat": "ALV-perusteen vaihtaminen myöhemmin skaalaa tallennetut päiväsummat (vain sahkotin.fi-hinnoissa). Luvut vastaavat sähkölaskua kummassakin tapauksessa."
         }
       }
     },
@@ -143,8 +143,8 @@
           "base_price": "Sopimuksen perushinta (c/kWh)"
         },
         "data_description": {
-          "resolution": "Resoluution vaihtaminen tyhjentää kaikki tallennetut päiväsummat ja aloittaa historian alusta.",
-          "vat": "ALV-perusteen vaihtaminen skaalaa tallennetut päiväsummat. Luvut täsmäävät sähkölaskuun kummassakin tapauksessa."
+          "resolution": "Hinnan tarkkuuden vaihtaminen nollaa kaikki tallennetut päiväsummat ja aloittaa historian alusta.",
+          "vat": "ALV-perusteen vaihtaminen skaalaa tallennetut päiväsummat (vain sahkotin.fi-hinnoissa). Luvut vastaavat sähkölaskua kummassakin tapauksessa."
         }
       }
     },

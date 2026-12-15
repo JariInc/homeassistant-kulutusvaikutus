@@ -18,8 +18,8 @@
           "base_price": "Contract base price (perushinta), c/kWh"
         },
         "data_description": {
-          "resolution": "Changing the resolution discards all stored daily sums and restarts the history from zero.",
-          "vat": "Changing the VAT basis rescales the stored daily sums. The figures match the bill either way."
+          "resolution": "Changing the resolution later discards all stored daily sums; the history starts over from zero.",
+          "vat": "Changing the VAT basis later rescales the stored daily sums (sahkotin.fi prices only); the figures still match the bill."
         }
       }
     },
@@ -143,8 +143,8 @@
           "base_price": "Contract base price (perushinta), c/kWh"
         },
         "data_description": {
-          "resolution": "Changing the resolution discards all stored daily sums and restarts the history from zero.",
-          "vat": "Changing the VAT basis rescales the stored daily sums. The figures match the bill either way."
+          "resolution": "Changing the resolution discards all stored daily sums; the history starts over from zero.",
+          "vat": "Changing the VAT basis rescales the stored daily sums (sahkotin.fi prices only); the figures still match the bill."
         }
       }
     },
